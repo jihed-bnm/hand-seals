@@ -34,7 +34,7 @@ video{position:fixed;opacity:0;pointer-events:none;width:1px;height:1px}
 </div>
 <div id="bar" class="hide"><button id="bHelp" title="Seals">?</button><button id="bBone" title="Show hand skeleton">骨</button></div>
 <div id="help" class="hide">
-  <div><b>蒼 / 赫</b> — touch thumb + index, then pull them apart. Left hand = blue, right hand = red. Pinch again to crush it, flick to throw it.</div>
+  <div><b>蒼 / 赫</b> — touch thumb + index, then pull them apart. Left hand = blue, right hand = red. Pinch again (or make a fist) to crush it.</div><div><b>Perch</b> — raise one finger and the sphere sits on its tip; raise another to move it.</div><div><b>Toss</b> — flick to throw; catch it with the other hand on a raised finger or open palm. Throw blue into red to fuse.</div>
   <div><b>紫</b> — smash blue into red.</div>
   <div><b>Launch 紫</b> — index + middle fingers up and pressed together, then flick your hand (or hold the seal 2 s and it fires where your fingers point).</div>
 </div>
@@ -51,7 +51,7 @@ import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 
-const VERSION='v4 · purple launch';
+const VERSION='v5 · finger perch + toss';
 const $=id=>document.getElementById(id);
 const TEST=new URLSearchParams(location.search).has('test');
 const MOBILE=matchMedia('(pointer:coarse)').matches;
@@ -74,7 +74,7 @@ float fbm(vec2 p){float v=0.0,a=0.5;for(int i=0;i<5;i++){v+=a*vn(p);p=p*2.03+vec
 // camera, untouched (mirrored + cover-cropped only)
 const bgMat=new THREE.ShaderMaterial({depthTest:false,depthWrite:false,uniforms:{uVid:{value:null},uHas:{value:0},uScale:{value:new THREE.Vector2(1,1)}},vertexShader:VS,
   fragmentShader:`uniform sampler2D uVid;uniform float uHas;uniform vec2 uScale;varying vec2 vUv;
-  void main(){vec2 uv=vec2(1.0-vUv.x,vUv.y);uv=(uv-0.5)*uScale+0.5;gl_FragColor=vec4(uHas>0.5?texture2D(uVid,uv).rgb:vec3(0.0),1.0);}`});
+  void main(){vec2 uv=vec2(1.0-vUv.x,vUv.y);uv=(uv-0.5)*uScale+0.5;vec3 c=uHas>0.5?texture2D(uVid,uv).rgb:vec3(0.0);gl_FragColor=vec4(pow(c,vec3(2.2)),1.0);}`});
 const bg=new THREE.Mesh(quad,bgMat);bg.renderOrder=0;scene.add(bg);
 
 // cursed-energy aura around each hand
@@ -192,112 +192,169 @@ const toScreen=l=>({x:vm.ox+(1-l.x)*vm.dw,y:vm.oy+l.y*vm.dh});
 resize();
 
 /* ================= impact fx state ================= */
-const waves=[],shots=[],booms=[],dying=[];
-let shake=0,flashV=0,invV=0,caV=0,fused=null,showBones=false;
+const waves=[];
+let shake=0,flashV=0,invV=0,caV=0,showBones=false;
 const tint=[1,1,1];
 const wave=(x,y,maxR,str,dur)=>{waves.push({x,y,maxR,str,dur,t:0});if(waves.length>4)waves.shift();};
 function flash(v,c){flashV=Math.max(flashV,v);if(c)tint.splice(0,3,...c);}
 
 /* ================= hands ================= */
 const hands={};
-function getHand(k){return hands[k]||(hands[k]={key:k,label:null,charge:0,auraI:0,ac1:[.18,.12,.5],ac2:[.45,.5,1],pts:null,c:{x:0,y:0},vx:0,vy:0,spd:0,seen:0,scale:1,gest:'none',gT:0,gap:1,armed:0,cool:0,orb:null,fused:false});}
-function classify(p,s){
+function getHand(k){return hands[k]||(hands[k]={key:k,ac1:[0,0,0],ac2:[0,0,0],inPair:false,label:null,charge:0,auraI:0,raw:null,vel:null,pts:null,c:{x:0,y:0},rc:{x:0,y:0},vx:0,vy:0,spd:0,seen:0,scale:1,
+  gest:'none',pend:'',pendN:0,gT:0,gap:1,armed:0,cool:0,orb:null,fistT:0,up:[0,0,0,0],lastTwin:0,sealT:0,mode:''});}
+const TIPS=[8,12,16,20],PIPS=[6,10,14,18];
+function analyse(p,s){
   const w=p[0],ex=(t,j)=>dist(p[t],w)>dist(p[j],w)*1.1;
-  const i=ex(8,6),m=ex(12,10),r=ex(16,14),k=ex(20,18),pin=dist(p[4],p[8])/s<.3;
-  if(i&&m&&!r&&!k)return dist(p[8],p[12])/s<.34?'twin':'two';
-  if(i&&m&&r&&k)return pin?'pinch':'open';
-  if(!i&&!m&&!r&&!k)return'fist';
-  if(pin)return'pinch';
-  return i?'point':'other';
+  const up=TIPS.map((t,i)=>ex(t,PIPS[i])?1:0),n=up[0]+up[1]+up[2]+up[3];
+  const gap=dist(p[4],p[8])/s,thumbOut=dist(p[4],p[5])/s>.6;
+  let g;
+  if(up[0]&&up[1]&&!up[2]&&!up[3])g=dist(p[8],p[12])/s<.34?'twin':'two';
+  else if(gap<.28&&dist(p[8],w)/s>.95)g='pinch';
+  else if(n===4)g='open';
+  else if(n===0)g='fist';
+  else if(thumbOut&&up[0]&&n===1)g='spread';
+  else g='finger';
+  return{g,up,gap};
 }
 let loaded=false;
 function onResults(res){
   loaded=true;const now=performance.now();updateMap();
   const used=new Set();
   (res.multiHandLandmarks||[]).forEach((lm,idx)=>{const lab=res.multiHandedness?.[idx]?.label;
-    const pts=lm.map(toScreen),c={x:(pts[0].x+pts[9].x)/2,y:(pts[0].y+pts[9].y)/2};
+    const raw=lm.map(toScreen),c={x:(raw[0].x+raw[9].x)/2,y:(raw[0].y+raw[9].y)/2};
     let best=null,bd=Infinity;
-    for(const k in hands){const h=hands[k];if(used.has(k)||now-h.seen>500)continue;const d=dist(h.c,c);if(d<bd){bd=d;best=k;}}
-    if(!best||bd>MIN*.4)best=['A','B','C','D'].find(k=>!used.has(k)&&(!hands[k]||now-hands[k].seen>500))||'D';
-    used.add(best);const h=getHand(best),fresh=now-h.seen<300&&h.pts;
-    if(fresh){for(let i=0;i<21;i++){h.pts[i].x=lerp(h.pts[i].x,pts[i].x,.65);h.pts[i].y=lerp(h.pts[i].y,pts[i].y,.65);}}else h.pts=pts;
-    const nc={x:(h.pts[0].x+h.pts[9].x)/2,y:(h.pts[0].y+h.pts[9].y)/2};
-    if(fresh){const dt=Math.max(.008,(now-h.seen)/1000);h.vx=lerp(h.vx,(nc.x-h.c.x)/dt,.5);h.vy=lerp(h.vy,(nc.y-h.c.y)/dt,.5);}else{h.vx=h.vy=0;}
-    h.spd=Math.hypot(h.vx,h.vy)/MIN;h.c=nc;h.seen=now;
-    h.scale=Math.max(1,dist(h.pts[0],h.pts[9]),dist(h.pts[5],h.pts[17])*1.35);
-    const g=classify(h.pts,h.scale);if(g!==h.gest){h.gest=g;h.gT=now;}
-    h.gap=dist(h.pts[4],h.pts[8])/h.scale;if(lab)h.label=lab;
+    for(const k in hands){const h=hands[k];if(used.has(k)||now-h.seen>500||!h.raw)continue;const d=dist(h.rc,c);if(d<bd){bd=d;best=k;}}
+    if(!best||bd>MIN*.45)best=['A','B','C','D'].find(k=>!used.has(k)&&(!hands[k]||now-hands[k].seen>500))||'D';
+    used.add(best);const h=getHand(best),fresh=now-h.seen<300&&h.raw,dt=Math.max(.008,(now-h.seen)/1000);
+    if(fresh){h.vel=raw.map((q,i)=>({x:lerp(h.vel[i].x,(q.x-h.raw[i].x)/dt,.6),y:lerp(h.vel[i].y,(q.y-h.raw[i].y)/dt,.6)}));
+      h.vx=lerp(h.vx,(c.x-h.rc.x)/dt,.6);h.vy=lerp(h.vy,(c.y-h.rc.y)/dt,.6);}
+    else{h.vel=raw.map(()=>({x:0,y:0}));h.vx=h.vy=0;h.pts=null;}
+    h.raw=raw;h.rc=c;h.seen=now;h.spd=Math.hypot(h.vx,h.vy)/MIN;
+    h.scale=Math.max(1,dist(raw[0],raw[9]),dist(raw[5],raw[17])*1.35);
+    const A=analyse(raw,h.scale);h.gap=A.gap;h.up=A.up;if(lab)h.label=lab;
+    // a gesture must show up twice in a row before it counts (phone tracking flickers)
+    if(A.g===h.pend)h.pendN++;else{h.pend=A.g;h.pendN=1;}
+    if(h.pendN>=2&&A.g!==h.gest){h.gest=A.g;h.gT=now;}
+    if(h.gest==='twin')h.lastTwin=now;
   });
 }
-const alive=(h,now,ms=350)=>h&&h.pts&&now-h.seen<ms;
-const live=now=>Object.values(hands).filter(h=>alive(h,now));
+// draw-time landmarks: light smoothing when still, none when moving, plus prediction between tracker updates
+function track(h,now,dt){
+  const age=Math.min((now-h.seen)/1000,.08);
+  if(!h.pts)h.pts=h.raw.map(q=>({x:q.x,y:q.y}));
+  const k=h.spd>.6?1:1-Math.exp(-dt*35);
+  for(let i=0;i<21;i++){h.pts[i].x=lerp(h.pts[i].x,h.raw[i].x+h.vel[i].x*age,k);h.pts[i].y=lerp(h.pts[i].y,h.raw[i].y+h.vel[i].y*age,k);}
+  h.c={x:(h.pts[0].x+h.pts[9].x)/2,y:(h.pts[0].y+h.pts[9].y)/2};
+}
+const alive=(h,now,ms=350)=>h&&h.raw&&now-h.seen<ms;
+const live=now=>Object.values(hands).filter(h=>alive(h,now)&&h.pts);
 const pinchMid=h=>({x:(h.pts[4].x+h.pts[8].x)/2,y:(h.pts[4].y+h.pts[8].y)/2});
 const sideType=x=>x<W/2?BLUE:RED;
 const COLS={[BLUE]:[.35,.8,1],[RED]:[1,.35,.55],[PURPLE]:[.75,.45,1]};
+const norm=(x,y)=>{const l=Math.hypot(x,y)||1;return[x/l,y/l];};
+
+// where a held sphere should sit for the hand's current pose
+function anchor(h,o){const p=h.pts,g=h.gest;
+  if(g==='spread'){const m=pinchMid(h);return{x:m.x,y:m.y,mode:'pinch'};}
+  if(g==='twin'){const tx=(p[8].x+p[12].x)/2,ty=(p[8].y+p[12].y)/2,[dx,dy]=norm(tx-p[5].x,ty-p[5].y);return{x:tx+dx*o.r*1.05,y:ty+dy*o.r*1.05,mode:'twin',dx,dy};}
+  if(g==='finger'||g==='two'){const ax=norm(p[9].x-p[0].x,p[9].y-p[0].y);let bi=-1,bv=-1e9;
+    h.up.forEach((u,i)=>{if(!u)return;const v=(p[TIPS[i]].x-p[0].x)*ax[0]+(p[TIPS[i]].y-p[0].y)*ax[1];if(v>bv){bv=v;bi=i;}});
+    if(bi>=0){const T=p[TIPS[bi]],P=p[PIPS[bi]],[dx,dy]=norm(T.x-P.x,T.y-P.y);return{x:T.x+dx*o.r*1.08,y:T.y+dy*o.r*1.08,mode:'finger'};}}
+  if(g==='open'){const cx=(p[0].x+p[5].x+p[17].x)/3,cy=(p[0].y+p[5].y+p[17].y)/3,[dx,dy]=norm(p[9].x-p[0].x,p[9].y-p[0].y);
+    return{x:cx+dx*h.scale*.15,y:cy+dy*h.scale*.15,mode:'palm'};}
+  return null;}
 
 /* ================= actions ================= */
+const free=[],shots=[],booms=[],dying=[];
 function kill(o){dying.push({x:o.x,y:o.y,r:o.r,type:o.type,seed:o.seed,t:0,dur:.25});wave(o.x,o.y,o.r*3,.6,.35);}
-function shoot(o,dx,dy,speed,big){const l=Math.hypot(dx,dy)||1;shots.push({x:o.x,y:o.y,vx:dx/l*speed,vy:dy/l*speed,r:o.r,type:o.type,seed:o.seed,t:0,big,ch:o.ch||0});
-  wave(o.x,o.y,o.r*4,big?1:.6,.4);caV=Math.max(caV,big?.8:.4);shake=Math.max(shake,big?10:5);}
+function bigShot(o,dx,dy){const[nx,ny]=norm(dx,dy),sp=MIN*2.6;shots.push({x:o.x,y:o.y,vx:nx*sp,vy:ny*sp,r:o.r,type:PURPLE,seed:o.seed,t:0,big:true});
+  wave(o.x,o.y,o.r*4,1,.4);caV=Math.max(caV,.8);shake=Math.max(shake,10);}
+function toss(h,o){const sp=Math.max(Math.hypot(h.vx,h.vy)*1.15,MIN*1.2),[nx,ny]=norm(h.vx,h.vy);
+  free.push({x:o.x,y:o.y,vx:nx*sp,vy:ny*sp,r:o.r,type:o.type,seed:o.seed,t:0,from:h.key});wave(o.x,o.y,o.r*3,.5,.35);}
 function explode(s){const x=clamp(s.x,0,W),y=clamp(s.y,0,H),big=s.big;
   booms.push({x,y,r0:s.r,r1:big?Math.hypot(W,H)*.8:MIN*.45,t:0,dur:big?1.2:.6,type:s.type,seed:s.seed});
   flash(big?1:.5,COLS[s.type]);if(big)setTimeout(()=>{invV=1;},110);
   shake=Math.max(shake,big?38:16);caV=Math.max(caV,big?1.8:.8);
   wave(x,y,Math.hypot(W,H)*(big?.9:.5),big?1.6:1,big?1.1:.6);if(big)setTimeout(()=>wave(x,y,Math.hypot(W,H)*.6,1,.8),160);}
-function endFused(){for(const k of[fused.a,fused.b])if(hands[k]){hands[k].fused=false;hands[k].cool=performance.now()+900;hands[k].armed=0;}fused=null;}
+function fuseFx(x,y){flash(.35,COLS[PURPLE]);shake=Math.max(shake,10);caV=Math.max(caV,.8);wave(x,y,MIN*.6,1,.6);}
+let pair=null; // purple held between two pinching hands, before one hand takes it
+function endPair(){for(const k of[pair.a,pair.b])if(hands[k]){hands[k].inPair=false;}pair=null;}
 
 /* ================= update ================= */
 function update(dt,now){
+  for(const k in hands){const h=hands[k];if(alive(h,now))track(h,now,dt);}
   const hs=live(now);
   for(const k in hands){const h=hands[k];
     if(!h.pts)continue;
-    if(!alive(h,now)){if(h.orb){kill(h.orb);h.orb=null;}h.armed=0;continue;}
-    const p=h.pts,mid=pinchMid(h);
-    if(h.gap<.28){if(h.orb){kill(h.orb);h.orb=null;}if(now>h.cool)h.armed=now;}
-    const blocked=h.fused||h.gest==='twin'||h.gest==='fist';
-    if(!h.orb&&h.armed&&now-h.armed<1500&&h.gap>.5&&!blocked){
+    if(!alive(h,now)){if(h.orb){kill(h.orb);h.orb=null;}h.armed=0;h.charge=0;continue;}
+    const g=h.gest;
+    // spawn: pinch, then open thumb + index
+    if(g==='pinch'&&now>h.cool&&!h.orb)h.armed=now;
+    if(!h.orb&&!h.inPair&&h.armed&&now-h.armed<1500&&g==='spread'){
+      const m=pinchMid(h);
       // the camera image isn't mirrored, so MediaPipe's 'Right' is the user's LEFT hand -> blue
-      let type=h.label?(h.label==='Right'?BLUE:RED):sideType(mid.x);
+      let type=h.label?(h.label==='Right'?BLUE:RED):sideType(m.x);
       if(hs.some(o=>o!==h&&o.orb&&o.orb.type===type))type=1-type;
-      h.orb={x:mid.x,y:mid.y,r:0,type,born:now,seed:Math.random()*40};h.armed=0;h.charge=0;wave(mid.x,mid.y,MIN*.15,.5,.45);}
-    if(h.orb){const o=h.orb;o.x=lerp(o.x,mid.x,.5);o.y=lerp(o.y,mid.y,.5);
-      const tgt=clamp(h.scale*clamp(.32+(h.gap-.5)*.5,.3,.85),12,MIN*.3);o.r=lerp(o.r,tgt,1-Math.exp(-dt*9));h.charge=Math.min(1,h.charge+dt/3);o.ch=h.charge;
-      if(h.spd>2.8&&now-o.born>300){shoot(o,h.vx,h.vy,Math.max(Math.hypot(h.vx,h.vy)*1.4,MIN*2),false);h.orb=null;h.cool=now+600;}
-      else if(h.gest==='fist'){kill(o);h.orb=null;}}
-    else h.charge=Math.max(0,h.charge-dt*.8);
+      h.orb={x:m.x,y:m.y,r:0,type,born:now,seed:Math.random()*40,mode:'pinch',ox:0,oy:0};h.armed=0;h.charge=0;wave(m.x,m.y,MIN*.15,.5,.45);}
+    const o=h.orb;if(!o){h.charge=Math.max(0,h.charge-dt*.8);continue;}
+    h.charge=Math.min(1,h.charge+dt/3);
+    // crush: pinch closes on a sphere held between thumb and index, or a fist held briefly
+    if(g==='pinch'&&o.mode==='pinch'){kill(o);h.orb=null;h.cool=now+400;continue;}
+    if(g==='fist'){if(!h.fistT)h.fistT=now;if(now-h.fistT>350){kill(o);h.orb=null;h.fistT=0;h.cool=now+400;continue;}}else h.fistT=0;
+    const A=anchor(h,o);
+    let tr=o.r;
+    if(A){o.mode=A.mode;o.ox=A.x-h.c.x;o.oy=A.y-h.c.y;
+      if(A.mode==='pinch')tr=clamp(h.scale*clamp(.32+(h.gap-.5)*.5,.3,.85),12,MIN*.3);
+      else tr=Math.max(o.r,h.scale*.3);}
+    const tx=h.c.x+o.ox,ty=h.c.y+o.oy,kk=1-Math.exp(-dt*16);
+    o.x=lerp(o.x,tx,kk);o.y=lerp(o.y,ty,kk);o.r=lerp(o.r,o.type===PURPLE?Math.max(tr,h.scale*.6):tr,1-Math.exp(-dt*9));
+    // purple + twin seal = charge, then flick (or hold 2.2 s) to fire
+    if(o.type===PURPLE){
+      if(g==='twin'){if(!h.sealT){h.sealT=now;flash(.25,COLS[PURPLE]);wave(o.x,o.y,o.r*3,.7,.4);}}
+      const sealed=h.sealT&&now-h.lastTwin<500;
+      if(!sealed)h.sealT=0;
+      if(sealed&&(h.spd>1.3||now-h.sealT>2200)){const p=h.pts,fast=h.spd>1.3;
+        const[dx,dy]=fast?[h.vx,h.vy]:norm((p[8].x+p[12].x)/2-p[5].x,(p[8].y+p[12].y)/2-p[5].y);bigShot(o,dx,dy);h.orb=null;h.sealT=0;h.cool=now+900;continue;}
+      if(!sealed&&h.spd>2&&now-o.born>400){bigShot(o,h.vx,h.vy);h.orb=null;h.cool=now+900;continue;}
+    }
+    else if(h.spd>2&&now-o.born>350&&g!=='fist'){toss(h,o);h.orb=null;h.cool=now+500;}
   }
-  // fusion
-  if(!fused){const wo=hs.filter(h=>h.orb);
-    if(wo.length>=2){const[a,b]=wo;if(a.orb.type!==b.orb.type&&dist(a.orb,b.orb)<(a.orb.r+b.orb.r)*1.05){
-      fused={a:a.key,b:b.key,x:(a.orb.x+b.orb.x)/2,y:(a.orb.y+b.orb.y)/2,r:a.orb.r+b.orb.r,born:now,owner:null,sealT:0,ch:0,type:PURPLE,seed:7,lost:0};
-      a.orb=b.orb=null;a.fused=b.fused=true;flash(.35,COLS[PURPLE]);shake=Math.max(shake,10);caV=Math.max(caV,.8);wave(fused.x,fused.y,MIN*.6,1,.6);}}}
-  else{const A=hands[fused.a],B=hands[fused.b],la=alive(A,now,400),lb=alive(B,now,400);
-    if(!la&&!lb){fused.lost+=dt;if(fused.lost>.6){kill(fused);endFused();}}
-    else{fused.lost=0;
-      if(!fused.owner){if(la&&A.gest==='twin')fused.owner=fused.a;else if(lb&&B.gest==='twin')fused.owner=fused.b;}
-      if(fused.owner&&!alive(hands[fused.owner],now,400))fused.owner=null;
-      let O=fused.owner?hands[fused.owner]:null;if(!O&&la!==lb)O=la?A:B;
-      let tx,ty,tr;
-      if(fused.owner){const tip={x:(O.pts[8].x+O.pts[12].x)/2,y:(O.pts[8].y+O.pts[12].y)/2},dx=tip.x-O.pts[5].x,dy=tip.y-O.pts[5].y,l=Math.hypot(dx,dy)||1;
-        tr=Math.max(fused.r,O.scale*.75);tx=tip.x+dx/l*tr*1.05;ty=tip.y+dy/l*tr*1.05;
-        if(O.gest==='twin'){if(!fused.sealT){fused.sealT=now;flash(.25,COLS[PURPLE]);wave(tx,ty,tr*3,.7,.4);}
-          fused.ch=Math.min(1,fused.ch+dt/1.6);
-          if(O.spd>1.6||now-fused.sealT>2200){const fast=O.spd>1.6;shoot(fused,fast?O.vx:dx,fast?O.vy:dy,MIN*2.6,true);endFused();return;}}
-        else fused.sealT=0;}
-      else if(O){const m=pinchMid(O);tx=m.x;ty=m.y;tr=fused.r;}
-      else{const ma=pinchMid(A),mb=pinchMid(B);tx=(ma.x+mb.x)/2;ty=(ma.y+mb.y)/2;tr=clamp(dist(ma,mb)*.42+MIN*.05,MIN*.07,MIN*.34);}
-      fused.x=lerp(fused.x,tx,.4);fused.y=lerp(fused.y,ty,.4);fused.r=lerp(fused.r,tr,.15);}}
-  for(let i=shots.length-1;i>=0;i--){const s=shots[i];s.t+=dt;s.x+=s.vx*dt;s.y+=s.vy*dt;if(s.big)s.r*=1+dt*1.1;
-    if(s.x<-s.r*.5||s.x>W+s.r*.5||s.y<-s.r*.5||s.y>H+s.r*.5||s.t>(s.big?.9:1.6)){explode(s);shots.splice(i,1);}}
+  // two held spheres of different colours touching -> purple held between both hands
+  if(!pair){const wo=hs.filter(h=>h.orb&&h.orb.type!==PURPLE);
+    for(let i=0;i<wo.length&&!pair;i++)for(let j=i+1;j<wo.length&&!pair;j++){const a=wo[i],b=wo[j];
+      if(a.orb.type!==b.orb.type&&dist(a.orb,b.orb)<(a.orb.r+b.orb.r)*1.05){
+        pair={a:a.key,b:b.key,x:(a.orb.x+b.orb.x)/2,y:(a.orb.y+b.orb.y)/2,r:a.orb.r+b.orb.r,seed:7,born:now};
+        a.orb=b.orb=null;a.inPair=b.inPair=true;fuseFx(pair.x,pair.y);}}}
+  else{const A=hands[pair.a],B=hands[pair.b],la=alive(A,now,400),lb=alive(B,now,400);
+    const takes=h=>['twin','finger','two','open'].includes(h.gest);
+    let owner=null;if(la&&!lb)owner=A;else if(lb&&!la)owner=B;else if(la&&lb){if(takes(A)&&!takes(B))owner=A;else if(takes(B)&&!takes(A))owner=B;}
+    if(!la&&!lb){kill({...pair,type:PURPLE});endPair();}
+    else if(owner&&now-pair.born>250){const other=owner===A?B:A;owner.orb={x:pair.x,y:pair.y,r:pair.r,type:PURPLE,born:now,seed:pair.seed,mode:'',ox:pair.x-owner.c.x,oy:pair.y-owner.c.y};
+      owner.charge=.3;if(other)other.cool=now+900;endPair();}
+    else if(la&&lb){if(A.gest==='pinch'&&B.gest==='pinch'&&now-pair.born>400){kill({...pair,type:PURPLE});endPair();}
+      else{const ma=pinchMid(A),mb=pinchMid(B),k=1-Math.exp(-dt*14);pair.x=lerp(pair.x,(ma.x+mb.x)/2,k);pair.y=lerp(pair.y,(ma.y+mb.y)/2,k);
+        pair.r=lerp(pair.r,clamp(dist(ma,mb)*.42+MIN*.05,MIN*.07,MIN*.34),1-Math.exp(-dt*8));}}}
+  // tossed spheres: fly, get caught by a raised finger / palm / thumb-index, fuse on contact, or explode at the edge
+  for(let i=free.length-1;i>=0;i--){const f=free[i];f.t+=dt;f.x+=f.vx*dt;f.y+=f.vy*dt;const d=Math.pow(.6,dt);f.vx*=d;f.vy*=d;
+    let done=false;
+    for(const h of hs){if(done)break;if(h.key===f.from&&f.t<.35)continue;
+      if(h.orb&&h.orb.type!==PURPLE&&h.orb.type!==f.type&&dist(h.orb,f)<(h.orb.r+f.r)*1.05){
+        h.orb={x:(h.orb.x+f.x)/2,y:(h.orb.y+f.y)/2,r:h.orb.r+f.r*.8,type:PURPLE,born:now,seed:7,mode:'',ox:h.orb.ox,oy:h.orb.oy};fuseFx(h.orb.x,h.orb.y);done=true;break;}
+      if(h.orb||h.inPair||h.gest==='fist')continue;
+      const pts=[];if(h.gest==='open'){pts.push(h.pts[9]);}else if(h.gest==='spread'){pts.push(pinchMid(h));}
+      else h.up.forEach((u,j)=>{if(u)pts.push(h.pts[TIPS[j]]);});
+      for(const q of pts)if(dist(q,f)<f.r+h.scale*.7){h.orb={x:f.x,y:f.y,r:f.r,type:f.type,born:now,seed:f.seed,mode:'',ox:f.x-h.c.x,oy:f.y-h.c.y};h.charge=.3;wave(f.x,f.y,f.r*3,.5,.3);done=true;break;}}
+    if(!done&&(f.x<-f.r||f.x>W+f.r||f.y<-f.r||f.y>H+f.r||f.t>3)){explode(f);done=true;}
+    if(done)free.splice(i,1);}
+  for(let i=shots.length-1;i>=0;i--){const s=shots[i];s.t+=dt;s.x+=s.vx*dt;s.y+=s.vy*dt;s.r*=1+dt*1.1;
+    if(s.x<-s.r*.5||s.x>W+s.r*.5||s.y<-s.r*.5||s.y>H+s.r*.5||s.t>.9){explode(s);shots.splice(i,1);}}
 }
 
 /* ================= draw ================= */
 function drawAura(h,t,dt){const m=auraMesh(h.key),u=m.material.uniforms,p=h.pts,s=h.scale;
-  let key='idle';if(h.fused)key=2;else if(h.orb)key=h.orb.type;
-  const isOwner=fused&&fused.owner===h.key;
-  const tgtI=isOwner?.6+.6*fused.ch:h.fused?.7:h.orb?.45+.55*h.charge:(h.gest==='open'?.35:.2),k=1-Math.exp(-dt*5);
-  h.auraI=lerp(h.auraI,clamp(tgtI+Math.min(h.spd*.15,.3),0,1.2),k);
-  const[c1,c2]=AURA_COL[key];for(let i=0;i<3;i++){h.ac1[i]=lerp(h.ac1[i],c1[i],k);h.ac2[i]=lerp(h.ac2[i],c2[i],k);}
+  const tgtI=h.inPair?.75:h.orb?(h.orb.type===PURPLE?.6+.5*(h.sealT?1:h.charge):.4+.5*h.charge):(h.gest==='open'?.32:.2),k=1-Math.exp(-dt*5);
+  h.auraI=lerp(h.auraI,clamp(tgtI,0,1.2),k);
+  const[c1,c2]=AURA_COL.idle;for(let i=0;i<3;i++){h.ac1[i]=c1[i];h.ac2[i]=c2[i];}
   let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const q of p){x0=Math.min(x0,q.x);y0=Math.min(y0,q.y);x1=Math.max(x1,q.x);y1=Math.max(y1,q.y);}
   const pad=s*(.5+.6*h.auraI);x0-=pad;x1+=pad;y1+=pad*.7;y0-=pad*1.6;
   AURA_SEGS.forEach(([a,b],i)=>u.uSeg.value[i].set(p[a].x,p[a].y,p[b].x,p[b].y));AURA_R.forEach((r,i)=>u.uR.value[i]=r*s);
@@ -316,9 +373,10 @@ function frame(now){
   const put=(x,y,r,type,seed,ch,fade)=>{if(r<1)return;const m=orbMesh(oi++),u=m.material.uniforms;m.visible=true;m.position.set(x,-y,0);m.scale.set(r*6,r*6,1);
     u.uType.value=type;u.uT.value=t;u.uSeed.value=seed;u.uPow.value=1;u.uCh.value=ch||0;u.uFade.value=fade??1;};
   ctx.clearRect(0,0,W,H);
-  for(const h of hs){drawAura(h,t,dt);if(h.orb)put(h.orb.x,h.orb.y,h.orb.r,h.orb.type,h.orb.seed,h.charge);
+  for(const h of hs){drawAura(h,t,dt);if(h.orb)put(h.orb.x,h.orb.y,h.orb.r*(h.sealT?1+.05*Math.sin(t*22):1),h.orb.type,h.orb.seed,h.sealT?1:h.charge);
     if(showBones){ctx.globalAlpha=.6;ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();for(const[a,b]of BONES){ctx.moveTo(h.pts[a].x,h.pts[a].y);ctx.lineTo(h.pts[b].x,h.pts[b].y);}ctx.stroke();ctx.globalAlpha=1;}}
-  if(fused)put(fused.x,fused.y,fused.r*(1+.04*Math.sin(t*20)*fused.ch),PURPLE,fused.seed,fused.ch);
+  if(pair)put(pair.x,pair.y,pair.r,PURPLE,pair.seed,.6);
+  for(const f of free)put(f.x,f.y,f.r,f.type,f.seed,.5);
   for(const s of shots)put(s.x,s.y,s.r,s.type,s.seed,1);
   for(let i=dying.length-1;i>=0;i--){const d=dying[i];d.t+=dt;const e=d.t/d.dur;if(e>=1){dying.splice(i,1);continue;}put(d.x,d.y,d.r*(1-easeOut(e)),d.type,d.seed,1,1-e*.5);}
   for(let i=booms.length-1;i>=0;i--){const b=booms[i];b.t+=dt;const e=b.t/b.dur;if(e>=1){booms.splice(i,1);continue;}
@@ -346,9 +404,9 @@ $('go').onclick=async()=>{
   $('err').textContent='';
   try{
     if(!navigator.mediaDevices?.getUserMedia)throw new Error('no-api');
-    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280},height:{ideal:720}},audio:false});
+    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:H>W?720:1280},height:{ideal:H>W?1280:720},aspectRatio:{ideal:W/H}},audio:false});
     video.srcObject=stream;await video.play();
-    const tex=new THREE.VideoTexture(video);tex.colorSpace=THREE.SRGBColorSpace;bgMat.uniforms.uVid.value=tex;bgMat.uniforms.uHas.value=1;
+    const tex=new THREE.VideoTexture(video);tex.colorSpace=THREE.NoColorSpace;tex.generateMipmaps=false;tex.minFilter=tex.magFilter=THREE.LinearFilter;bgMat.uniforms.uVid.value=tex;bgMat.uniforms.uHas.value=1;
     updateMap();camReady=true;
     $('start').classList.add('hide');$('bar').classList.remove('hide');$('help').classList.remove('hide');
     setTimeout(()=>$('help').classList.add('hide'),9000);
@@ -358,7 +416,7 @@ $('go').onclick=async()=>{
 };
 $('bHelp').onclick=()=>$('help').classList.toggle('hide');
 $('bBone').onclick=()=>{showBones=!showBones;};
-if(TEST){$('start').classList.add('hide');window.__hs={onResults,hands,get fused(){return fused},get shots(){return shots},get booms(){return booms}};}
+if(TEST){$('start').classList.add('hide');window.__hs={onResults,hands,get pair(){return pair},free,shots,booms};}
 requestAnimationFrame(frame);
 </script>
 </body>
