@@ -107,7 +107,7 @@ const fxMesh=new THREE.Mesh(quad,fxMat);fxMesh.renderOrder=1;scene.add(fxMesh);
 
 // plasma orbs
 const ORB_FS=`${NOISE}
-uniform float uT,uSeed,uType,uPow;varying vec2 vUv;
+uniform float uT,uSeed,uType,uPow,uCh;varying vec2 vUv;
 float f4(vec2 p){float v=0.0,a=0.5;for(int i=0;i<4;i++){v+=a*vn(p);p=p*2.03+vec2(1.7,9.2);a*=0.5;}return v;}
 float warp(vec2 p){vec2 q=vec2(f4(p),f4(p+vec2(5.2,1.3)));return f4(p+2.2*q);}
 float bolt(vec2 p,float a0,float span,float rad,float amp,float seed){float r=length(p),a=atan(p.y,p.x);
@@ -119,14 +119,15 @@ void main(){vec2 p=(vUv-0.5)*6.0;float r=length(p);
   else if(uType<1.5){lite=vec3(1.,.5,.66);dark=vec3(.7,.1,.3);hi=vec3(1.,.85,.9);rimc=vec3(1.,.35,.6);glo=vec3(1.,.2,.5);spin=-.4;}
   else{lite=vec3(.72,.42,1.);dark=vec3(.3,.08,.55);hi=vec3(.95,.8,1.);rimc=vec3(.75,.4,1.);glo=vec3(.7,.3,1.);spin=.6;}
   float ins=smoothstep(1.0,0.97,r);vec3 col=vec3(0.0);
-  if(r<1.0){vec2 s=p;float z=sqrt(max(0.0,1.0-dot(s,s)));
-    vec2 sp=vec2(s.x/(z+.25)*.8+uT*spin+uSeed,s.y*1.1);
-    float b=warp(vec2(sp.x*1.3,sp.y*5.0));float b2=fbm(vec2(sp.x*3.0,sp.y*14.0)+b*2.0);
+  if(r<1.0){float z=sqrt(max(0.0,1.0-r*r));
+    float ra=uT*spin*.9+(1.0-r)*(1.0-r)*1.3*sign(spin);vec2 s=mat2(cos(ra),-sin(ra),sin(ra),cos(ra))*p;
+    vec2 sp=vec2(s.x/(z+.25)*.8+uT*spin*1.5+uSeed,s.y*1.1);
+    float b=warp(vec2(sp.x*1.3,sp.y*5.0)+vec2(uT*.35,uT*.12));float b2=fbm(vec2(sp.x*3.0,sp.y*14.0)+b*2.0+vec2(0.0,uT*.4));
     col=mix(dark,lite,smoothstep(.3,.75,b));col=mix(col,hi,smoothstep(.62,.85,b2)*.7);
     if(uType>1.5){vec2 q1=vec2(f4(s*1.6+vec2(uT*.5,-uT*.2)),f4(s*1.6+vec2(-uT*.3,uT*.4)+4.0));float ch=f4(s*vec2(1.5,4.0)+q1*2.2);
       col=mix(col,col*vec3(.55,.45,.8),smoothstep(.45,.75,ch)*.6);col+=vec3(.35,.5,1.)*smoothstep(.6,.8,q1.x)*.18+vec3(1.,.35,.6)*smoothstep(.6,.8,q1.y)*.18;}
     else if(uType>0.5){col+=vec3(1.,.6,.75)*pow(fbm(vec2(s.x*2.0+uT*1.5,s.y*40.0)),3.0)*.7;}
-    col*=.55+.45*z;col+=rimc*pow(1.0-z,2.5)*1.6;
+    col*=(.55+.45*z)*(1.0+.07*sin(uT*5.0+uSeed));col+=rimc*pow(1.0-z,2.5)*(1.6+.4*sin(uT*3.3));
     col+=hi*pow(max(0.0,dot(normalize(vec3(s,z)),normalize(vec3(-.4,.5,.8)))),18.0)*.4;
     col=1.0-exp(-col*1.15);}
   float d=max(r-1.0,0.0);
@@ -141,12 +142,47 @@ void main(){vec2 p=(vUv-0.5)*6.0;float r=length(p);
       float L=.08+.1*h1(vec2(fi,8.0));float on=step(0.0,x)*smoothstep(L,L*.3,x);
       g+=(vec3(.95,.82,1.)*exp(-pow(abs(y/.005),2.0))*.8+vec3(.72,.38,1.)*exp(-abs(y)*45.0)*.45)*on;}}
   g=1.0-exp(-g);
-  vec3 o=pow(col*ins+g,vec3(2.2))*uPow;
+  vec3 o=pow(col*ins+g*(1.0+uCh),vec3(2.2))*uPow;
   gl_FragColor=vec4(o,ins);}`;
 const orbPool=[];
 function orbMesh(i){if(!orbPool[i]){const m=new THREE.Mesh(quad,new THREE.ShaderMaterial({transparent:true,depthTest:false,depthWrite:false,blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,blendSrcAlpha:THREE.OneFactor,blendDstAlpha:THREE.OneMinusSrcAlphaFactor,
-  uniforms:{uT:{value:0},uSeed:{value:Math.random()*50},uType:{value:0},uPow:{value:1}},vertexShader:VS,fragmentShader:ORB_FS}));
+  uniforms:{uT:{value:0},uSeed:{value:Math.random()*50},uType:{value:0},uPow:{value:1},uCh:{value:0}},vertexShader:VS,fragmentShader:ORB_FS}));
   m.renderOrder=2;scene.add(m);orbPool[i]=m;}return orbPool[i];}
+
+// cursed-energy aura around each hand
+const NSEG=24,AURA_SEGS=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17],[5,13],[9,17],[0,9]];
+const AURA_R=[.11,.1,.09,.085, .2,.09,.085,.08, .2,.09,.085,.08, .2,.085,.08,.075, .2,.08,.075,.07, .22,.26,.26,.3];
+const auraPool={};
+function auraMesh(k){if(!auraPool[k]){const m=new THREE.Mesh(quad,new THREE.ShaderMaterial({transparent:true,depthTest:false,depthWrite:false,
+  blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,blendSrcAlpha:THREE.OneFactor,blendDstAlpha:THREE.OneMinusSrcAlphaFactor,
+  uniforms:{uSeg:{value:Array.from({length:NSEG},()=>new THREE.Vector4())},uR:{value:new Array(NSEG).fill(1)},uMin:{value:new THREE.Vector2()},uMax:{value:new THREE.Vector2()},uC:{value:new THREE.Vector2()},
+    uT:{value:0},uI:{value:0},uS:{value:100},uC1:{value:new THREE.Vector3()},uC2:{value:new THREE.Vector3()},uSeed:{value:Math.random()*30}},
+  vertexShader:VS,fragmentShader:`${NOISE}
+  uniform vec4 uSeg[${NSEG}];uniform float uR[${NSEG}];uniform vec2 uMin,uMax,uC;uniform float uT,uI,uS,uSeed;uniform vec3 uC1,uC2;varying vec2 vUv;
+  float cap(vec2 p,vec2 a,vec2 b){vec2 pa=p-a,ba=b-a;float k=clamp(dot(pa,ba)/max(dot(ba,ba),1e-3),0.0,1.0);return length(pa-ba*k);}
+  void main(){vec2 P=vec2(mix(uMin.x,uMax.x,vUv.x),mix(uMax.y,uMin.y,vUv.y));
+    float d=1e5;for(int i=0;i<${NSEG};i++){d=min(d,cap(P,uSeg[i].xy,uSeg[i].zw)-uR[i]);}
+    vec2 q=P/uS;float dn=d/uS;
+    float f1=fbm(vec2(q.x*3.2+uSeed,q.y*.9+uT*2.2));float f2=fbm(vec2(q.x*7.0-uSeed,q.y*1.8+uT*3.4));
+    float up=clamp((uC.y-P.y)/uS+.3,0.0,1.6);
+    float reach=(.06+.3*uI)*(f1*1.3+f2*.6)*(.35+up*.9);
+    float e=dn-reach;
+    float body=smoothstep(.06,-.05,e)*step(-.02,dn);
+    float edge=exp(-pow(abs(e/.05),2.0));
+    float inner=smoothstep(.0,-.25,e);
+    vec3 col=mix(uC1*.35,uC1,smoothstep(.35,.75,f2));
+    col=mix(col,vec3(.01,.01,.04),inner*.65);
+    col+=uC2*edge*(.6+.8*uI);
+    col+=uC2*pow(f2,3.0)*body*.6;
+    float handIn=smoothstep(.02,-.04,dn);
+    float fade=smoothstep(0.0,.12,vUv.x)*smoothstep(1.0,.88,vUv.x)*smoothstep(0.0,.12,vUv.y)*smoothstep(1.0,.88,vUv.y);
+    float a=clamp(body*(.5+.35*uI),0.0,1.0)*(1.0-handIn*.8)*fade;
+    vec3 glow=uC2*exp(-max(dn,0.0)*3.5)*.12*uI;
+    vec3 o=(col*a+glow*(1.0-a))*fade;
+    o=pow(clamp(o,0.0,1.0),vec3(2.2));
+    gl_FragColor=vec4(o,a);}`}));
+  m.renderOrder=1.5;scene.add(m);auraPool[k]=m;}return auraPool[k];}
+const AURA_COL={idle:[[.18,.12,.5],[.45,.5,1.0]],0:[[.05,.32,.62],[.55,.92,1.0]],1:[[.5,.05,.25],[1.0,.5,.72]],2:[[.32,.08,.6],[.85,.6,1.0]]};
 
 // particles (GPU points)
 const MAXP=6000;
@@ -232,7 +268,7 @@ function bolt(x1,y1,x2,y2,disp,hue,w){let pts=[[x1,y1],[x2,y2]];for(let k=0;k<5;
 
 /* ================= hands ================= */
 const hands={};
-function getHand(k){return hands[k]||(hands[k]={key:k,pts:null,c:{x:0,y:0},vx:0,vy:0,spd:0,seen:0,scale:1,gest:'none',gT:0,gap:1,armed:0,cool:0,orb:null,fox:{st:0,t:0},fused:false});}
+function getHand(k){return hands[k]||(hands[k]={label:null,charge:0,auraI:0,ac1:[.18,.12,.5],ac2:[.45,.5,1],key:k,pts:null,c:{x:0,y:0},vx:0,vy:0,spd:0,seen:0,scale:1,gest:'none',gT:0,gap:1,armed:0,cool:0,orb:null,fox:{st:0,t:0},fused:false});}
 function classify(p,s){
   const w=p[0],ex=(t,j)=>dist(p[t],w)>dist(p[j],w)*1.1;
   const i=ex(8,6),m=ex(12,10),r=ex(16,14),k=ex(20,18),pin=dist(p[4],p[8])/s<.3;
@@ -247,7 +283,7 @@ let loaded=false;
 function onResults(res){
   loaded=true;const now=performance.now();updateMap();
   const used=new Set();
-  (res.multiHandLandmarks||[]).forEach(lm=>{
+  (res.multiHandLandmarks||[]).forEach((lm,idx)=>{const lab=res.multiHandedness?.[idx]?.label;
     const pts=lm.map(toScreen),c={x:(pts[0].x+pts[9].x)/2,y:(pts[0].y+pts[9].y)/2};
     let best=null,bd=Infinity;
     for(const k in hands){const h=hands[k];if(used.has(k)||now-h.seen>500)continue;const d=dist(h.c,c);if(d<bd){bd=d;best=k;}}
@@ -257,9 +293,9 @@ function onResults(res){
     const nc={x:(h.pts[0].x+h.pts[9].x)/2,y:(h.pts[0].y+h.pts[9].y)/2};
     if(fresh){const dt=Math.max(.008,(now-h.seen)/1000);h.vx=lerp(h.vx,(nc.x-h.c.x)/dt,.5);h.vy=lerp(h.vy,(nc.y-h.c.y)/dt,.5);}else{h.vx=h.vy=0;}
     h.spd=Math.hypot(h.vx,h.vy)/MIN;h.c=nc;h.seen=now;
-    h.scale=Math.max(1,dist(h.pts[0],h.pts[9]));
+    h.scale=Math.max(1,dist(h.pts[0],h.pts[9]),dist(h.pts[5],h.pts[17])*1.35);
     const g=classify(h.pts,h.scale);if(g!==h.gest){h.gest=g;h.gT=now;}
-    h.gap=dist(h.pts[4],h.pts[8])/h.scale;
+    h.gap=dist(h.pts[4],h.pts[8])/h.scale;if(lab)h.label=lab;
   });
 }
 const live=now=>Object.values(hands).filter(h=>h.pts&&now-h.seen<350);
@@ -267,7 +303,7 @@ const pinchMid=h=>({x:(h.pts[4].x+h.pts[8].x)/2,y:(h.pts[4].y+h.pts[8].y)/2});
 const sideHue=x=>x<W/2?195:335;
 
 /* ================= actions ================= */
-function spawnOrb(o){burst(o.x,o.y,50,o.hue,560,8,.6);ring(o.x,o.y,o.hue,o.r*3.4,.45,4);wave(o.x,o.y,o.r*4,.5,.45);}
+function spawnOrb(o){wave(o.x,o.y,MIN*.15,.5,.45);caV=Math.max(caV,.3);}
 function collapse(o){for(let i=0;i<60;i++){const a=Math.random()*TAU,R=o.r*rnd(1.6,3.2);emit({x:o.x+Math.cos(a)*R,y:o.y+Math.sin(a)*R,vx:-Math.cos(a)*R*4,vy:-Math.sin(a)*R*4,life:.24,size:rnd(4,9),hue:o.hue,drag:1,br:1.4});}
   setTimeout(()=>{burst(o.x,o.y,40,o.hue,340,6,.4);ring(o.x,o.y,o.hue,o.r*2.4,.3,3);wave(o.x,o.y,o.r*3,.6,.35);caV=Math.max(caV,.5);},220);}
 function dissipate(o){burst(o.x,o.y,40,o.hue,180,7,.9);}
@@ -301,12 +337,16 @@ function update(dt,now){
     const p=h.pts,mid=pinchMid(h),gpx=dist(p[4],p[8]);
     if(h.gap<.28){if(h.orb){collapse(h.orb);h.orb=null;}if(now>h.cool)h.armed=now;}
     const blocked=h.fused||['two','fox','fist'].includes(h.gest);
-    if(!h.orb&&h.armed&&now-h.armed<1500&&h.gap>.5&&!blocked){h.orb={x:mid.x,y:mid.y,r:gpx*.45,hue:sideHue(mid.x),born:now,seed:Math.random()*40};h.armed=0;spawnOrb(h.orb);}
-    if(h.orb){const o=h.orb;o.x=lerp(o.x,mid.x,.5);o.y=lerp(o.y,mid.y,.5);o.r=lerp(o.r,clamp(gpx*.45,14,MIN*.22),.3);
+    if(!h.orb&&h.armed&&now-h.armed<1500&&h.gap>.5&&!blocked){
+      let hue=h.label?(h.label==='Right'?195:335):sideHue(mid.x);
+      if(hs.some(o=>o!==h&&o.orb&&o.orb.hue===hue))hue=hue===195?335:195;
+      h.orb={x:mid.x,y:mid.y,r:0,hue,born:now,seed:Math.random()*40};h.armed=0;h.charge=0;spawnOrb(h.orb);}
+    if(h.orb){const o=h.orb;o.x=lerp(o.x,mid.x,.5);o.y=lerp(o.y,mid.y,.5);
+      const tgt=clamp(h.scale*clamp(.32+(h.gap-.5)*.5,.3,.85),12,MIN*.3);o.r=lerp(o.r,tgt,1-Math.exp(-dt*9));h.charge=Math.min(1,h.charge+dt/3);
       if(h.spd>2.8&&now-o.born>300){throwOrb(o,h.vx,h.vy);h.orb=null;h.cool=now+600;}
       else if(h.gest==='fist'){collapse(o);h.orb=null;}
-      else{const n=o.r*dt*(MOBILE?.9:1.4);for(let i=0;i<n;i++){const a=Math.random()*TAU,R=o.r*rnd(1.6,2.6),s=R*3;emit({x:o.x+Math.cos(a)*R,y:o.y+Math.sin(a)*R,vx:(-Math.cos(a)*.6-Math.sin(a)*.8)*s,vy:(-Math.sin(a)*.6+Math.cos(a)*.8)*s,life:.32,size:rnd(3,6),hue:o.hue+rnd(-12,12),drag:1});}}}
-    if(h.gest==='open'&&!h.orb&&!h.fused){const hue=sideHue(p[9].x);for(const t of[4,8,12,16,20])if(Math.random()<dt*28)emit({x:p[t].x,y:p[t].y,vx:rnd(-25,25),vy:rnd(-110,-40),life:rnd(.4,.85),size:rnd(4,9),hue:hue+rnd(-12,12),drag:.97});}
+      }
+    if(!h.orb)h.charge=Math.max(0,h.charge-dt*.8);
     updateFox(h,now);
   }
   if(!fused){const wo=hs.filter(h=>h.orb);
@@ -318,7 +358,7 @@ function update(dt,now){
     else{const ma=pinchMid(a),mb=pinchMid(b);fused.x=lerp(fused.x,(ma.x+mb.x)/2,.4);fused.y=lerp(fused.y,(ma.y+mb.y)/2,.4);
       fused.r=lerp(fused.r,clamp(dist(ma,mb)*.42+MIN*.05,MIN*.07,MIN*.38),.15);
       caV=Math.max(caV,.25);
-      const n=fused.r*dt*(MOBILE?1.2:2);for(let i=0;i<n;i++){const ang=Math.random()*TAU,R=fused.r*rnd(1.7,3),s=R*3.2;emit({x:fused.x+Math.cos(ang)*R,y:fused.y+Math.sin(ang)*R,vx:(-Math.cos(ang)*.6-Math.sin(ang)*.8)*s,vy:(-Math.sin(ang)*.6+Math.cos(ang)*.8)*s,life:.3,size:rnd(3,7),hue:[195,335,280][i%3],drag:1});}
+      
       if(a.gap<.28&&b.gap<.28&&now-fused.born>500)detonate();}}
   const twos=hs.filter(h=>h.gest==='two');
   if(twos.length>=2&&!barrier&&now>barrierCool){barrierCharge+=dt;if(barrierCharge>.5){barrier={t:0,dur:7};barrierCool=now+9500;barrierCharge=0;
@@ -370,6 +410,16 @@ function drawBarrier(k,t){const cx=W/2,cy=H/2,R=MIN*.44;
   for(let i=0;i<12;i++){const a=i/12*TAU+t*.1;ctx.strokeStyle=`hsla(280,100%,68%,${.35*k})`;ctx.beginPath();ctx.moveTo(cx+Math.cos(a)*R*.62,cy+Math.sin(a)*R*.62);ctx.lineTo(cx+Math.cos(a)*R*.9,cy+Math.sin(a)*R*.9);ctx.stroke();}
   const pulse=(t*.8)%1;ctx.lineWidth=2;ctx.strokeStyle=`hsla(285,100%,72%,${(1-pulse)*.6*k})`;ctx.beginPath();ctx.arc(cx,cy,R*(.3+pulse*1.2),0,TAU);ctx.stroke();
 }
+function drawAura(h,t,dt){const m=auraMesh(h.key),u=m.material.uniforms,p=h.pts,s=h.scale;
+  let key='idle';if(h.fused)key=2;else if(h.orb)key=h.orb.hue===195?0:1;
+  const tgtI=h.fused?1:h.orb?.45+.55*h.charge:(h.gest==='open'?.4:.22),k=1-Math.exp(-dt*5);
+  h.auraI=lerp(h.auraI,clamp(tgtI+Math.min(h.spd*.15,.3),0,1.2),k);
+  const[c1,c2]=AURA_COL[key];for(let i=0;i<3;i++){h.ac1[i]=lerp(h.ac1[i],c1[i],k);h.ac2[i]=lerp(h.ac2[i],c2[i],k);}
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const q of p){x0=Math.min(x0,q.x);y0=Math.min(y0,q.y);x1=Math.max(x1,q.x);y1=Math.max(y1,q.y);}
+  const pad=s*(.5+.6*h.auraI);x0-=pad;x1+=pad;y1+=pad*.7;y0-=pad*1.6;
+  AURA_SEGS.forEach(([a,b],i)=>u.uSeg.value[i].set(p[a].x,p[a].y,p[b].x,p[b].y));AURA_R.forEach((r,i)=>u.uR.value[i]=r*s);
+  u.uC.value.set(h.c.x,h.c.y);u.uMin.value.set(x0,y0);u.uMax.value.set(x1,y1);u.uT.value=t;u.uI.value=h.auraI;u.uS.value=s;u.uC1.value.set(...h.ac1);u.uC2.value.set(...h.ac2);
+  m.visible=true;m.position.set((x0+x1)/2,-(y0+y1)/2,0);m.scale.set(x1-x0,y1-y0,1);}
 const BONES=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
 
 /* ================= draw: UI layer (crisp, above post) ================= */
@@ -403,14 +453,14 @@ function frame(now){
   bgMat.uniforms.uBar.value=bk;bgMat.uniforms.uT.value=t;
   if(bk>0)drawBarrier(bk,t);
   for(let i=glows.length-1;i>=0;i--){const g=glows[i];g.t+=dt;if(g.t>g.dur){glows.splice(i,1);continue;}glow(g.x,g.y,g.r*(.6+.4*easeOut(g.t/g.dur)),g.hue,(1-g.t/g.dur)*.6);}
-  const hs=live(now);let oi=0;
-  const putOrb=(x,y,r,hue,seed,fus)=>{const m=orbMesh(oi++),u=m.material.uniforms;
-    m.visible=true;m.position.set(x,-y,0);m.scale.set(r*6,r*6,1);u.uType.value=fus?2:(hue>300||hue<20?1:0);u.uT.value=t;u.uSeed.value=seed;u.uPow.value=1;};
+  const hs=live(now);let oi=0;for(const k in auraPool)auraPool[k].visible=false;
+  const putOrb=(x,y,r,hue,seed,fus,ch)=>{const m=orbMesh(oi++),u=m.material.uniforms;
+    m.visible=true;m.position.set(x,-y,0);m.scale.set(r*6,r*6,1);u.uType.value=fus?2:(hue>300||hue<20?1:0);u.uT.value=t;u.uSeed.value=seed;u.uPow.value=1;u.uCh.value=ch||0;};
   for(const h of hs){
-    if(h.orb)putOrb(h.orb.x,h.orb.y,h.orb.r,h.orb.hue,h.orb.seed,false);
+    if(h.orb)putOrb(h.orb.x,h.orb.y,h.orb.r,h.orb.hue,h.orb.seed,false,h.charge);
     drawFoxSeal(h,now);
     if(h.gest==='two'&&barrierCharge>0){const c=h.pts[8],k=clamp(barrierCharge/.5,0,1);ctx.strokeStyle='hsla(275,100%,72%,.9)';ctx.lineWidth=3;ctx.beginPath();ctx.arc(c.x,c.y,h.scale*.5,-Math.PI/2,-Math.PI/2+TAU*k);ctx.stroke();glow(c.x,c.y,h.scale*.4,275,.6*k);}
-    const hue=sideHue(h.pts[9].x);glow(h.pts[4].x,h.pts[4].y,10,hue,.7);glow(h.pts[8].x,h.pts[8].y,10,hue,.7);
+    const hue=sideHue(h.pts[9].x);drawAura(h,t,dt);
     if(showBones){ctx.globalAlpha=.5;ctx.strokeStyle=`hsl(${hue},100%,60%)`;ctx.lineWidth=2;ctx.beginPath();for(const[a,b]of BONES){ctx.moveTo(h.pts[a].x,h.pts[a].y);ctx.lineTo(h.pts[b].x,h.pts[b].y);}ctx.stroke();ctx.globalAlpha=1;}
   }
   if(fused)putOrb(fused.x,fused.y,fused.r,280,7,true);
