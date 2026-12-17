@@ -74,7 +74,7 @@ function hsl(h,s,l){h=(((h%360)+360)%360)/360;const f=n=>{const k=(n+h*12)%12,a=
 const video=$('v'), ui=$('ui'), uctx=ui.getContext('2d');
 const fx=document.createElement('canvas'), ctx=fx.getContext('2d');   // line-art layer, uploaded as a texture so it blooms
 const renderer=new THREE.WebGLRenderer({canvas:$('gl'),antialias:false,powerPreference:'high-performance'});
-renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;
+renderer.toneMapping=THREE.NoToneMapping;
 const scene=new THREE.Scene(), cam=new THREE.OrthographicCamera(0,1,0,-1,-100,100);
 const quad=new THREE.PlaneGeometry(1,1);
 const VS=`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`;
@@ -100,33 +100,53 @@ const bg=new THREE.Mesh(quad,bgMat);bg.renderOrder=0;scene.add(bg);
 
 // line-art layer
 const fxTex=new THREE.CanvasTexture(fx);fxTex.minFilter=THREE.LinearFilter;fxTex.generateMipmaps=false;
-const fxMat=new THREE.ShaderMaterial({transparent:true,depthTest:false,depthWrite:false,blending:THREE.AdditiveBlending,
+const fxMat=new THREE.ShaderMaterial({transparent:true,depthTest:false,depthWrite:false,blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,blendSrcAlpha:THREE.OneFactor,blendDstAlpha:THREE.OneMinusSrcAlphaFactor,
   uniforms:{uTex:{value:fxTex},uGain:{value:1.5}},vertexShader:VS,
   fragmentShader:`uniform sampler2D uTex;uniform float uGain;varying vec2 vUv;void main(){vec4 t=texture2D(uTex,vUv);gl_FragColor=vec4(t.rgb*uGain,t.a);}`});
 const fxMesh=new THREE.Mesh(quad,fxMat);fxMesh.renderOrder=1;scene.add(fxMesh);
 
 // plasma orbs
 const ORB_FS=`${NOISE}
-uniform vec3 uC1,uC2;uniform float uT,uSeed,uPow,uFus;varying vec2 vUv;
-void main(){vec2 p=(vUv-0.5)*6.0;float r=length(p),a=atan(p.y,p.x);
-  float tw=uT*(2.0+uFus*1.5)+r*2.6;
-  vec2 q=vec2(cos(a+tw),sin(a+tw))*r;
-  float f=fbm(q*1.6+uSeed+vec2(uT*0.9,-uT*0.6));
-  float f2=fbm(q*3.5-uSeed+uT*1.3);
-  float body=smoothstep(1.02,0.55,r);
-  float rim=exp(-pow((r-1.0)*7.0,2.0));
-  float core=exp(-r*r*7.0);
-  float halo=exp(-r*1.5)*0.55;
-  float arcs=pow(abs(sin(a*3.0-uT*7.0+r*7.0+f*4.0)),14.0)*smoothstep(1.6,0.6,r)*smoothstep(0.15,0.5,r);
-  float flare=pow(max(0.0,1.0-abs(p.y)*6.0/(1.0+r)),3.0)*exp(-r*0.55)*0.35*(0.7+0.3*sin(uT*9.0));
-  vec3 col=mix(uC1,uC2,smoothstep(0.25,0.75,f));
-  vec3 o=col*body*(0.25+1.7*f*f2)+col*rim*1.3+vec3(1.0)*core*1.6+col*halo*0.45+mix(uC1,vec3(1.0),0.4)*arcs*1.1+col*flare*0.7;
-  gl_FragColor=vec4(o*uPow,1.0);}`;
+uniform float uT,uSeed,uType,uPow;varying vec2 vUv;
+float f4(vec2 p){float v=0.0,a=0.5;for(int i=0;i<4;i++){v+=a*vn(p);p=p*2.03+vec2(1.7,9.2);a*=0.5;}return v;}
+float warp(vec2 p){vec2 q=vec2(f4(p),f4(p+vec2(5.2,1.3)));return f4(p+2.2*q);}
+float bolt(vec2 p,float a0,float span,float rad,float amp,float seed){float r=length(p),a=atan(p.y,p.x);
+  float da=mod(a-a0+3.1416,6.2832)-3.1416;if(da<0.0||da>span)return 1e3;
+  float j=(fbm(vec2(da*5.0,seed))-0.5)*amp;float sn=sin(da/span*3.1416);return abs(r-(rad+j*sn))/max(sn,0.04);}
+void main(){vec2 p=(vUv-0.5)*6.0;float r=length(p);
+  vec3 lite,dark,hi,rimc,glo;float spin;
+  if(uType<0.5){lite=vec3(.55,.92,.95);dark=vec3(.16,.52,.66);hi=vec3(.85,1.,1.);rimc=vec3(.4,.9,1.);glo=vec3(.25,.7,1.);spin=.25;}
+  else if(uType<1.5){lite=vec3(1.,.5,.66);dark=vec3(.7,.1,.3);hi=vec3(1.,.85,.9);rimc=vec3(1.,.35,.6);glo=vec3(1.,.2,.5);spin=-.4;}
+  else{lite=vec3(.72,.42,1.);dark=vec3(.3,.08,.55);hi=vec3(.95,.8,1.);rimc=vec3(.75,.4,1.);glo=vec3(.7,.3,1.);spin=.6;}
+  float ins=smoothstep(1.0,0.97,r);vec3 col=vec3(0.0);
+  if(r<1.0){vec2 s=p;float z=sqrt(max(0.0,1.0-dot(s,s)));
+    vec2 sp=vec2(s.x/(z+.25)*.8+uT*spin+uSeed,s.y*1.1);
+    float b=warp(vec2(sp.x*1.3,sp.y*5.0));float b2=fbm(vec2(sp.x*3.0,sp.y*14.0)+b*2.0);
+    col=mix(dark,lite,smoothstep(.3,.75,b));col=mix(col,hi,smoothstep(.62,.85,b2)*.7);
+    if(uType>1.5){vec2 q1=vec2(f4(s*1.6+vec2(uT*.5,-uT*.2)),f4(s*1.6+vec2(-uT*.3,uT*.4)+4.0));float ch=f4(s*vec2(1.5,4.0)+q1*2.2);
+      col=mix(col,col*vec3(.55,.45,.8),smoothstep(.45,.75,ch)*.6);col+=vec3(.35,.5,1.)*smoothstep(.6,.8,q1.x)*.18+vec3(1.,.35,.6)*smoothstep(.6,.8,q1.y)*.18;}
+    else if(uType>0.5){col+=vec3(1.,.6,.75)*pow(fbm(vec2(s.x*2.0+uT*1.5,s.y*40.0)),3.0)*.7;}
+    col*=.55+.45*z;col+=rimc*pow(1.0-z,2.5)*1.6;
+    col+=hi*pow(max(0.0,dot(normalize(vec3(s,z)),normalize(vec3(-.4,.5,.8)))),18.0)*.4;
+    col=1.0-exp(-col*1.15);}
+  float d=max(r-1.0,0.0);
+  vec3 g=(glo*exp(-d*4.2)*.55+mix(glo,vec3(1.0),.6)*exp(-d*18.0)*.5)*(1.0-ins);
+  if(uType>1.5){vec2 pr=p*.27;float Rr=.27;float tq=floor(uT*12.0);
+    for(int i=0;i<5;i++){float fi=float(i);float a0=h1(vec2(fi,1.0)+uSeed)*6.2832+uT*(.3+h1(vec2(fi,4.0)));float sp2=.5+h1(vec2(fi,2.0))*1.2;
+      float dd=bolt(pr,a0,sp2,Rr*1.05+h1(vec2(fi,3.0))*.04,.09,fi*7.0+tq);
+      float fl=.45+.55*fbm(vec2(length(pr)*30.0+fi,uT*3.0));
+      g+=(vec3(.95,.82,1.)*exp(-pow(abs(dd/.0055),2.0))*.9+vec3(.72,.38,1.)*exp(-dd*38.0)*.55)*fl*(1.0-ins);}
+    for(int i=0;i<5;i++){float fi=float(i);float ang=h1(vec2(fi,9.0)+uSeed)*6.2832+uT*.2;vec2 dir=vec2(cos(ang),sin(ang)),nn=vec2(-dir.y,dir.x);
+      float x=dot(pr,dir)-Rr;float y=dot(pr,nn)+(fbm(vec2(x*9.0,fi*3.0+tq))-.5)*.36*x+(vn(vec2(x*60.0,fi+tq))-.5)*.012;
+      float L=.08+.1*h1(vec2(fi,8.0));float on=step(0.0,x)*smoothstep(L,L*.3,x);
+      g+=(vec3(.95,.82,1.)*exp(-pow(abs(y/.005),2.0))*.8+vec3(.72,.38,1.)*exp(-abs(y)*45.0)*.45)*on;}}
+  g=1.0-exp(-g);
+  vec3 o=pow(col*ins+g,vec3(2.2))*uPow;
+  gl_FragColor=vec4(o,ins);}`;
 const orbPool=[];
-function orbMesh(i){if(!orbPool[i]){const m=new THREE.Mesh(quad,new THREE.ShaderMaterial({transparent:true,depthTest:false,depthWrite:false,blending:THREE.AdditiveBlending,
-  uniforms:{uC1:{value:new THREE.Vector3()},uC2:{value:new THREE.Vector3()},uT:{value:0},uSeed:{value:Math.random()*50},uPow:{value:1},uFus:{value:0}},vertexShader:VS,fragmentShader:ORB_FS}));
+function orbMesh(i){if(!orbPool[i]){const m=new THREE.Mesh(quad,new THREE.ShaderMaterial({transparent:true,depthTest:false,depthWrite:false,blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,blendSrcAlpha:THREE.OneFactor,blendDstAlpha:THREE.OneMinusSrcAlphaFactor,
+  uniforms:{uT:{value:0},uSeed:{value:Math.random()*50},uType:{value:0},uPow:{value:1}},vertexShader:VS,fragmentShader:ORB_FS}));
   m.renderOrder=2;scene.add(m);orbPool[i]=m;}return orbPool[i];}
-const orbCols=hue=>hue>300||hue<20?[[1.0,.06,.16],[1.0,.4,.12]]:[[.04,.4,1.0],[.15,.85,1.0]];
 
 // particles (GPU points)
 const MAXP=6000;
@@ -140,7 +160,7 @@ const pMat=new THREE.ShaderMaterial({transparent:true,depthTest:false,depthWrite
   vertexShader:`attribute float size,alpha;attribute vec3 color;varying vec3 vC;varying float vA;uniform float uDpr;
     void main(){vC=color;vA=alpha;gl_PointSize=size*uDpr;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
   fragmentShader:`varying vec3 vC;varying float vA;void main(){float d=length(gl_PointCoord-0.5)*2.0;if(d>1.0)discard;
-    float g=exp(-d*d*4.5),c=exp(-d*d*28.0);gl_FragColor=vec4((vC*g*1.8+vec3(c)*1.4)*vA,1.0);}`});
+    float g=exp(-d*d*4.5),c=exp(-d*d*28.0);gl_FragColor=vec4((vC*g*1.2+vec3(c)*.9)*vA,1.0);}`});
 const points=new THREE.Points(pGeo,pMat);points.frustumCulled=false;points.renderOrder=3;scene.add(points);
 
 // post: bloom + final (shockwave distortion, chromatic aberration, flash, invert, vignette, grain)
@@ -244,7 +264,7 @@ function onResults(res){
 }
 const live=now=>Object.values(hands).filter(h=>h.pts&&now-h.seen<350);
 const pinchMid=h=>({x:(h.pts[4].x+h.pts[8].x)/2,y:(h.pts[4].y+h.pts[8].y)/2});
-const sideHue=x=>x<W/2?200:350;
+const sideHue=x=>x<W/2?195:335;
 
 /* ================= actions ================= */
 function spawnOrb(o){burst(o.x,o.y,50,o.hue,560,8,.6);ring(o.x,o.y,o.hue,o.r*3.4,.45,4);wave(o.x,o.y,o.r*4,.5,.45);}
@@ -298,7 +318,7 @@ function update(dt,now){
     else{const ma=pinchMid(a),mb=pinchMid(b);fused.x=lerp(fused.x,(ma.x+mb.x)/2,.4);fused.y=lerp(fused.y,(ma.y+mb.y)/2,.4);
       fused.r=lerp(fused.r,clamp(dist(ma,mb)*.42+MIN*.05,MIN*.07,MIN*.38),.15);
       caV=Math.max(caV,.25);
-      const n=fused.r*dt*(MOBILE?1.2:2);for(let i=0;i<n;i++){const ang=Math.random()*TAU,R=fused.r*rnd(1.7,3),s=R*3.2;emit({x:fused.x+Math.cos(ang)*R,y:fused.y+Math.sin(ang)*R,vx:(-Math.cos(ang)*.6-Math.sin(ang)*.8)*s,vy:(-Math.sin(ang)*.6+Math.cos(ang)*.8)*s,life:.3,size:rnd(3,7),hue:[200,350,280][i%3],drag:1});}
+      const n=fused.r*dt*(MOBILE?1.2:2);for(let i=0;i<n;i++){const ang=Math.random()*TAU,R=fused.r*rnd(1.7,3),s=R*3.2;emit({x:fused.x+Math.cos(ang)*R,y:fused.y+Math.sin(ang)*R,vx:(-Math.cos(ang)*.6-Math.sin(ang)*.8)*s,vy:(-Math.sin(ang)*.6+Math.cos(ang)*.8)*s,life:.3,size:rnd(3,7),hue:[195,335,280][i%3],drag:1});}
       if(a.gap<.28&&b.gap<.28&&now-fused.born>500)detonate();}}
   const twos=hs.filter(h=>h.gest==='two');
   if(twos.length>=2&&!barrier&&now>barrierCool){barrierCharge+=dt;if(barrierCharge>.5){barrier={t:0,dur:7};barrierCool=now+9500;barrierCharge=0;
@@ -384,8 +404,8 @@ function frame(now){
   if(bk>0)drawBarrier(bk,t);
   for(let i=glows.length-1;i>=0;i--){const g=glows[i];g.t+=dt;if(g.t>g.dur){glows.splice(i,1);continue;}glow(g.x,g.y,g.r*(.6+.4*easeOut(g.t/g.dur)),g.hue,(1-g.t/g.dur)*.6);}
   const hs=live(now);let oi=0;
-  const putOrb=(x,y,r,hue,seed,fus)=>{const m=orbMesh(oi++),u=m.material.uniforms,[c1,c2]=fus?[[.1,.35,1],[1,.1,.3]]:orbCols(hue);
-    m.visible=true;m.position.set(x,-y,0);m.scale.set(r*6,r*6,1);u.uC1.value.set(...c1);u.uC2.value.set(...c2);u.uT.value=t;u.uSeed.value=seed;u.uFus.value=fus?1:0;u.uPow.value=fus?1.1:.9;};
+  const putOrb=(x,y,r,hue,seed,fus)=>{const m=orbMesh(oi++),u=m.material.uniforms;
+    m.visible=true;m.position.set(x,-y,0);m.scale.set(r*6,r*6,1);u.uType.value=fus?2:(hue>300||hue<20?1:0);u.uT.value=t;u.uSeed.value=seed;u.uPow.value=1;};
   for(const h of hs){
     if(h.orb)putOrb(h.orb.x,h.orb.y,h.orb.r,h.orb.hue,h.orb.seed,false);
     drawFoxSeal(h,now);
@@ -393,7 +413,7 @@ function frame(now){
     const hue=sideHue(h.pts[9].x);glow(h.pts[4].x,h.pts[4].y,10,hue,.7);glow(h.pts[8].x,h.pts[8].y,10,hue,.7);
     if(showBones){ctx.globalAlpha=.5;ctx.strokeStyle=`hsl(${hue},100%,60%)`;ctx.lineWidth=2;ctx.beginPath();for(const[a,b]of BONES){ctx.moveTo(h.pts[a].x,h.pts[a].y);ctx.lineTo(h.pts[b].x,h.pts[b].y);}ctx.stroke();ctx.globalAlpha=1;}
   }
-  if(fused){putOrb(fused.x,fused.y,fused.r,280,7,true);for(let i=0;i<3;i++){const a=Math.random()*TAU,R=fused.r*rnd(1.1,2.1);bolt(fused.x,fused.y,fused.x+Math.cos(a)*R,fused.y+Math.sin(a)*R,fused.r*.35,i?285:210,1.6);}}
+  if(fused)putOrb(fused.x,fused.y,fused.r,280,7,true);
   for(const s of shots)putOrb(s.x,s.y,s.r,s.hue,s.seed,false);
   for(let i=oi;i<orbPool.length;i++)orbPool[i].visible=false;
   drawFoxes(dt);
