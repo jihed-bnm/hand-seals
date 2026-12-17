@@ -8,7 +8,9 @@
 <style>
 html,body{margin:0;height:100%;background:#000;overflow:hidden;color:#fff;font-family:"Zen Kaku Gothic New",system-ui,sans-serif;touch-action:none}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
-video{position:fixed;opacity:0;pointer-events:none;width:1px;height:1px}
+#stage{position:fixed;inset:0;overflow:hidden}#stage.inv{filter:invert(1)}
+video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform:scaleX(-1);background:#000}
+#flash{position:fixed;inset:0;pointer-events:none;opacity:0;z-index:2}
 #start{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:24px;background:radial-gradient(circle at 50% 42%,#2a0f4a 0,#07020f 62%,#000 100%)}
 #start h1{margin:0;font:400 clamp(64px,16vw,150px)/1 "Yuji Syuku","Yu Mincho","Hiragino Mincho ProN",serif;text-shadow:0 0 30px #9b5cff,0 0 80px #5a1fd1}
 #start p{margin:0;max-width:440px;opacity:.8;font-size:16px;line-height:1.5}
@@ -23,21 +25,22 @@ video{position:fixed;opacity:0;pointer-events:none;width:1px;height:1px}
 </style>
 </head>
 <body>
-<video id="v" playsinline muted autoplay></video>
+<div id="stage"><video id="v" playsinline muted autoplay></video>
 <canvas id="gl"></canvas>
-<canvas id="fx" style="pointer-events:none"></canvas>
+<canvas id="fx" style="pointer-events:none"></canvas></div>
+<div id="flash"></div>
 <div id="start">
   <h1>蒼 · 赫 · 紫</h1>
   <p>Prop the phone at arm's length so both hands fit, good light helps a lot.</p>
   <button id="go">OPEN THE SEAL</button>
   <div id="err"></div>
 </div>
-<div id="bar" class="hide"><button id="bHelp" title="Seals">?</button><button id="bBone" title="Show hand skeleton">骨</button></div>
+<div id="bar" class="hide"><button id="bHelp" title="Seals">?</button><button id="bBone" title="Show hand skeleton">骨</button><button id="bFit" title="Fit / fill screen">⛶</button></div>
 <div id="help" class="hide">
-  <div><b>蒼 / 赫</b> — touch thumb + index, then pull them apart. Left hand = blue, right hand = red. Pinch again (or make a fist) to crush it.</div><div><b>Perch</b> — raise one finger and the sphere sits on its tip; raise another to move it.</div><div><b>Toss</b> — flick to throw; catch it with the other hand on a raised finger or open palm. Throw blue into red to fuse.</div>
-  <div><b>紫</b> — smash blue into red.</div>
-  <div><b>Launch 紫</b> — index + middle fingers up and pressed together, then flick your hand (or hold the seal 2 s and it fires where your fingers point).</div>
-</div>
+  <div><b>蒼 / 赫</b> — touch thumb + index, then pull them apart. Left hand = blue, right hand = red.</div>
+  <div><b>Move it</b> — raise one finger and the sphere sits on its tip; raise another to move it. Pinch or fist to crush.</div>
+  <div><b>紫</b> — smash blue into red. No new spheres while purple is out.</div>
+  <div><b>Fire</b> — open your palm fully: the sphere leaves your palm and explodes.</div></div>
 <div id="hud"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
@@ -46,12 +49,8 @@ video{position:fixed;opacity:0;pointer-events:none;width:1px;height:1px}
 </script>
 <script type="module">
 import * as THREE from 'three';
-import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
-import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
-import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
-import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 
-const VERSION='v5 · finger perch + toss';
+const VERSION='v7 · native camera framing';
 const $=id=>document.getElementById(id);
 const TEST=new URLSearchParams(location.search).has('test');
 const MOBILE=matchMedia('(pointer:coarse)').matches;
@@ -59,10 +58,11 @@ const TAU=Math.PI*2;
 const rnd=(a,b)=>a+Math.random()*(b-a), clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), lerp=(a,b,t)=>a+(b-a)*t;
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y), easeOut=t=>1-Math.pow(1-t,3);
 const BLUE=0,RED=1,PURPLE=2;
+let FILL=false; // false = whole camera image like the iPhone camera app; true = fill the screen (crops)
 
 /* ================= renderer ================= */
 const video=$('v'),fxc=$('fx'),ctx=fxc.getContext('2d');
-const renderer=new THREE.WebGLRenderer({canvas:$('gl'),antialias:false,powerPreference:'high-performance'});
+const renderer=new THREE.WebGLRenderer({canvas:$('gl'),antialias:false,alpha:true,premultipliedAlpha:true,powerPreference:'high-performance'});renderer.setClearColor(0x000000,0);
 renderer.toneMapping=THREE.NoToneMapping;
 const scene=new THREE.Scene(),cam=new THREE.OrthographicCamera(0,1,0,-1,-100,100);
 const quad=new THREE.PlaneGeometry(1,1);
@@ -71,11 +71,7 @@ const NOISE=`float h1(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}
 float fbm(vec2 p){float v=0.0,a=0.5;for(int i=0;i<5;i++){v+=a*vn(p);p=p*2.03+vec2(1.7,9.2);a*=0.5;}return v;}`;
 
-// camera, untouched (mirrored + cover-cropped only)
-const bgMat=new THREE.ShaderMaterial({depthTest:false,depthWrite:false,uniforms:{uVid:{value:null},uHas:{value:0},uScale:{value:new THREE.Vector2(1,1)}},vertexShader:VS,
-  fragmentShader:`uniform sampler2D uVid;uniform float uHas;uniform vec2 uScale;varying vec2 vUv;
-  void main(){vec2 uv=vec2(1.0-vUv.x,vUv.y);uv=(uv-0.5)*uScale+0.5;vec3 c=uHas>0.5?texture2D(uVid,uv).rgb:vec3(0.0);gl_FragColor=vec4(pow(c,vec3(2.2)),1.0);}`});
-const bg=new THREE.Mesh(quad,bgMat);bg.renderOrder=0;scene.add(bg);
+
 
 // cursed-energy aura around each hand
 const NSEG=24,AURA_SEGS=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17],[5,13],[9,17],[0,9]];
@@ -107,7 +103,7 @@ function auraMesh(k){if(!auraPool[k]){const m=new THREE.Mesh(quad,new THREE.Shad
     float a=clamp(body*(.5+.35*uI),0.0,1.0)*(1.0-handIn*.8)*fade;
     vec3 glow=uC2*exp(-max(dn,0.0)*3.5)*.12*uI;
     vec3 o=(col*a+glow*(1.0-a))*fade;
-    o=pow(clamp(o,0.0,1.0),vec3(2.2));
+    o=clamp(o,0.0,1.0);
     gl_FragColor=vec4(o,a);}`}));
   m.renderOrder=1.5;scene.add(m);auraPool[k]=m;}return auraPool[k];}
 const AURA_COL={idle:[[.18,.12,.5],[.45,.5,1.0]],0:[[.05,.32,.62],[.55,.92,1.0]],1:[[.5,.05,.25],[1.0,.5,.72]],2:[[.32,.08,.6],[.85,.6,1.0]]};
@@ -148,7 +144,7 @@ void main(){vec2 p=(vUv-0.5)*6.0;float r=length(p);
       float L=.08+.1*h1(vec2(fi,8.0));float on=step(0.0,x)*smoothstep(L,L*.3,x);
       g+=(vec3(.95,.82,1.)*exp(-pow(abs(y/.005),2.0))*.8+vec3(.72,.38,1.)*exp(-abs(y)*45.0)*.45)*on;}}
   g=1.0-exp(-g);
-  vec3 o=pow(col*ins+g*(1.0+uCh),vec3(2.2))*uPow;
+  vec3 o=(col*ins+g*(1.0+uCh))*uPow;
   gl_FragColor=vec4(o*uFade,ins*uFade);}`;
 
 const orbPool=[];
@@ -157,37 +153,21 @@ function orbMesh(i){if(!orbPool[i]){const m=new THREE.Mesh(quad,new THREE.Shader
   uniforms:{uT:{value:0},uSeed:{value:0},uType:{value:0},uPow:{value:1},uCh:{value:0},uFade:{value:1}},vertexShader:VS,fragmentShader:ORB_FS}));
   m.renderOrder=2;scene.add(m);orbPool[i]=m;}return orbPool[i];}
 
-// post: only impact effects (shockwave distortion, colour split, flash, invert) — all zero at rest
-const composer=new EffectComposer(renderer);
-composer.addPass(new RenderPass(scene,cam));composer.addPass(new OutputPass());
-const waveU=[0,1,2,3].map(()=>new THREE.Vector4(0,0,0,0));
-const fin=new ShaderPass({uniforms:{tDiffuse:{value:null},uCA:{value:0},uInv:{value:0},uFlash:{value:0},uTint:{value:new THREE.Vector3(1,1,1)},uAsp:{value:1},uW:{value:waveU}},
-  vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.0,1.0);}`,
-  fragmentShader:`uniform sampler2D tDiffuse;uniform float uCA,uInv,uFlash,uAsp;uniform vec3 uTint;uniform vec4 uW[4];varying vec2 vUv;
-  void main(){vec2 uv=vUv;
-    for(int i=0;i<4;i++){vec4 w=uW[i];if(w.w<=0.0)continue;vec2 d=uv-w.xy;d.x*=uAsp;float r=length(d);float x=r-w.z;
-      float f=exp(-x*x*700.0)*w.w;vec2 dir=r>1e-4?d/r:vec2(0.0);dir.x/=uAsp;uv-=dir*f*0.035;}
-    vec3 col;if(uCA>0.001){vec2 c=uv-0.5;float ca=uCA*0.012;col=vec3(texture2D(tDiffuse,uv+c*ca).r,texture2D(tDiffuse,uv).g,texture2D(tDiffuse,uv-c*ca).b);}
-    else col=texture2D(tDiffuse,uv).rgb;
-    col=mix(col,vec3(1.0)-col,uInv);col+=uTint*uFlash;
-    gl_FragColor=vec4(col,1.0);}`});
-composer.addPass(fin);
+
 
 let W=0,H=0,MIN=1;
 function resize(){
   W=innerWidth;H=innerHeight;MIN=Math.min(W,H);
   const dpr=Math.min(window.devicePixelRatio||1,MOBILE?1.5:2);
-  renderer.setPixelRatio(dpr);renderer.setSize(W,H,false);composer.setPixelRatio(dpr);composer.setSize(W,H);
+  renderer.setPixelRatio(dpr);renderer.setSize(W,H,false);
   cam.left=0;cam.right=W;cam.top=0;cam.bottom=-H;cam.updateProjectionMatrix();
-  bg.scale.set(W,H,1);bg.position.set(W/2,-H/2,0);
-  fxc.width=W;fxc.height=H;fin.uniforms.uAsp.value=W/H;updateMap();
+  fxc.width=W;fxc.height=H;updateMap();
 }
 addEventListener('resize',resize);
 
 /* ================= camera mapping ================= */
 let vm={ox:0,oy:0,dw:1,dh:1};
-function updateMap(){const vw=video.videoWidth||1280,vh=video.videoHeight||720,s=Math.max(W/vw,H/vh);vm={dw:vw*s,dh:vh*s,ox:(W-vw*s)/2,oy:(H-vh*s)/2};
-  bgMat.uniforms.uScale.value.set(W/vm.dw,H/vm.dh);}
+function updateMap(){const vw=video.videoWidth||1280,vh=video.videoHeight||720,s=(FILL?Math.max:Math.min)(W/vw,H/vh);vm={dw:vw*s,dh:vh*s,ox:(W-vw*s)/2,oy:(H-vh*s)/2};}
 const toScreen=l=>({x:vm.ox+(1-l.x)*vm.dw,y:vm.oy+l.y*vm.dh});
 resize();
 
@@ -195,7 +175,7 @@ resize();
 const waves=[];
 let shake=0,flashV=0,invV=0,caV=0,showBones=false;
 const tint=[1,1,1];
-const wave=(x,y,maxR,str,dur)=>{waves.push({x,y,maxR,str,dur,t:0});if(waves.length>4)waves.shift();};
+const wave=()=>{};
 function flash(v,c){flashV=Math.max(flashV,v);if(c)tint.splice(0,3,...c);}
 
 /* ================= hands ================= */
@@ -260,19 +240,20 @@ function anchor(h,o){const p=h.pts,g=h.gest;
   if(g==='finger'||g==='two'){const ax=norm(p[9].x-p[0].x,p[9].y-p[0].y);let bi=-1,bv=-1e9;
     h.up.forEach((u,i)=>{if(!u)return;const v=(p[TIPS[i]].x-p[0].x)*ax[0]+(p[TIPS[i]].y-p[0].y)*ax[1];if(v>bv){bv=v;bi=i;}});
     if(bi>=0){const T=p[TIPS[bi]],P=p[PIPS[bi]],[dx,dy]=norm(T.x-P.x,T.y-P.y);return{x:T.x+dx*o.r*1.08,y:T.y+dy*o.r*1.08,mode:'finger'};}}
-  if(g==='open'){const cx=(p[0].x+p[5].x+p[17].x)/3,cy=(p[0].y+p[5].y+p[17].y)/3,[dx,dy]=norm(p[9].x-p[0].x,p[9].y-p[0].y);
-    return{x:cx+dx*h.scale*.15,y:cy+dy*h.scale*.15,mode:'palm'};}
   return null;}
 
 /* ================= actions ================= */
 const free=[],shots=[],booms=[],dying=[];
 function kill(o){dying.push({x:o.x,y:o.y,r:o.r,type:o.type,seed:o.seed,t:0,dur:.25});wave(o.x,o.y,o.r*3,.6,.35);}
+let lockUntil=0;
+function fire(h,o){shots.push({x:o.x,y:o.y,r0:o.r,r:o.r,type:o.type,seed:o.seed,t:0,dur:o.type===PURPLE?.55:.42,hand:h?h.key:null,big:o.type===PURPLE});
+  flash(.2,COLS[o.type]);shake=Math.max(shake,o.type===PURPLE?10:5);lockUntil=performance.now()+(o.type===PURPLE?1400:500);}
 function bigShot(o,dx,dy){const[nx,ny]=norm(dx,dy),sp=MIN*2.6;shots.push({x:o.x,y:o.y,vx:nx*sp,vy:ny*sp,r:o.r,type:PURPLE,seed:o.seed,t:0,big:true});
   wave(o.x,o.y,o.r*4,1,.4);caV=Math.max(caV,.8);shake=Math.max(shake,10);}
 function toss(h,o){const sp=Math.max(Math.hypot(h.vx,h.vy)*1.15,MIN*1.2),[nx,ny]=norm(h.vx,h.vy);
   free.push({x:o.x,y:o.y,vx:nx*sp,vy:ny*sp,r:o.r,type:o.type,seed:o.seed,t:0,from:h.key});wave(o.x,o.y,o.r*3,.5,.35);}
 function explode(s){const x=clamp(s.x,0,W),y=clamp(s.y,0,H),big=s.big;
-  booms.push({x,y,r0:s.r,r1:big?Math.hypot(W,H)*.8:MIN*.45,t:0,dur:big?1.2:.6,type:s.type,seed:s.seed});
+  booms.push({x,y,r0:s.r,r1:Math.hypot(W,H)*(big?.85:.6),t:0,dur:big?1.2:.6,type:s.type,seed:s.seed});
   flash(big?1:.5,COLS[s.type]);if(big)setTimeout(()=>{invV=1;},110);
   shake=Math.max(shake,big?38:16);caV=Math.max(caV,big?1.8:.8);
   wave(x,y,Math.hypot(W,H)*(big?.9:.5),big?1.6:1,big?1.1:.6);if(big)setTimeout(()=>wave(x,y,Math.hypot(W,H)*.6,1,.8),160);}
@@ -290,7 +271,8 @@ function update(dt,now){
     const g=h.gest;
     // spawn: pinch, then open thumb + index
     if(g==='pinch'&&now>h.cool&&!h.orb)h.armed=now;
-    if(!h.orb&&!h.inPair&&h.armed&&now-h.armed<1500&&g==='spread'){
+    const purpleOn=pair||shots.some(q=>q.type===PURPLE)||Object.values(hands).some(o=>o.orb&&o.orb.type===PURPLE);if(purpleOn)h.armed=0;
+    if(!h.orb&&!h.inPair&&!purpleOn&&now>lockUntil&&h.armed&&now-h.armed<1500&&g==='spread'){
       const m=pinchMid(h);
       // the camera image isn't mirrored, so MediaPipe's 'Right' is the user's LEFT hand -> blue
       let type=h.label?(h.label==='Right'?BLUE:RED):sideType(m.x);
@@ -308,16 +290,8 @@ function update(dt,now){
       else tr=Math.max(o.r,h.scale*.3);}
     const tx=h.c.x+o.ox,ty=h.c.y+o.oy,kk=1-Math.exp(-dt*16);
     o.x=lerp(o.x,tx,kk);o.y=lerp(o.y,ty,kk);o.r=lerp(o.r,o.type===PURPLE?Math.max(tr,h.scale*.6):tr,1-Math.exp(-dt*9));
-    // purple + twin seal = charge, then flick (or hold 2.2 s) to fire
-    if(o.type===PURPLE){
-      if(g==='twin'){if(!h.sealT){h.sealT=now;flash(.25,COLS[PURPLE]);wave(o.x,o.y,o.r*3,.7,.4);}}
-      const sealed=h.sealT&&now-h.lastTwin<500;
-      if(!sealed)h.sealT=0;
-      if(sealed&&(h.spd>1.3||now-h.sealT>2200)){const p=h.pts,fast=h.spd>1.3;
-        const[dx,dy]=fast?[h.vx,h.vy]:norm((p[8].x+p[12].x)/2-p[5].x,(p[8].y+p[12].y)/2-p[5].y);bigShot(o,dx,dy);h.orb=null;h.sealT=0;h.cool=now+900;continue;}
-      if(!sealed&&h.spd>2&&now-o.born>400){bigShot(o,h.vx,h.vy);h.orb=null;h.cool=now+900;continue;}
-    }
-    else if(h.spd>2&&now-o.born>350&&g!=='fist'){toss(h,o);h.orb=null;h.cool=now+500;}
+    // signature: open the palm fully while holding a sphere -> it leaves the palm toward the camera and explodes
+    if(g==='open'){if(!h.openT)h.openT=now;if(now-h.openT>200){fire(h,o);h.orb=null;h.openT=0;h.cool=now+700;continue;}}else h.openT=0;
   }
   // two held spheres of different colours touching -> purple held between both hands
   if(!pair){const wo=hs.filter(h=>h.orb&&h.orb.type!==PURPLE);
@@ -326,28 +300,19 @@ function update(dt,now){
         pair={a:a.key,b:b.key,x:(a.orb.x+b.orb.x)/2,y:(a.orb.y+b.orb.y)/2,r:a.orb.r+b.orb.r,seed:7,born:now};
         a.orb=b.orb=null;a.inPair=b.inPair=true;fuseFx(pair.x,pair.y);}}}
   else{const A=hands[pair.a],B=hands[pair.b],la=alive(A,now,400),lb=alive(B,now,400);
-    const takes=h=>['twin','finger','two','open'].includes(h.gest);
-    let owner=null;if(la&&!lb)owner=A;else if(lb&&!la)owner=B;else if(la&&lb){if(takes(A)&&!takes(B))owner=A;else if(takes(B)&&!takes(A))owner=B;}
+    let owner=null;if(la&&!lb)owner=A;else if(lb&&!la)owner=B;
+    const opener=[A,B].find(h=>alive(h,now,400)&&h.gest==='open'&&now-h.gT>200);
     if(!la&&!lb){kill({...pair,type:PURPLE});endPair();}
-    else if(owner&&now-pair.born>250){const other=owner===A?B:A;owner.orb={x:pair.x,y:pair.y,r:pair.r,type:PURPLE,born:now,seed:pair.seed,mode:'',ox:pair.x-owner.c.x,oy:pair.y-owner.c.y};
-      owner.charge=.3;if(other)other.cool=now+900;endPair();}
+    else if(opener){fire(opener,{...pair,type:PURPLE});endPair();}
+    else if(owner&&now-pair.born>250){owner.orb={x:pair.x,y:pair.y,r:pair.r,type:PURPLE,born:now,seed:pair.seed,mode:'',ox:pair.x-owner.c.x,oy:pair.y-owner.c.y};owner.charge=.4;endPair();}
     else if(la&&lb){if(A.gest==='pinch'&&B.gest==='pinch'&&now-pair.born>400){kill({...pair,type:PURPLE});endPair();}
       else{const ma=pinchMid(A),mb=pinchMid(B),k=1-Math.exp(-dt*14);pair.x=lerp(pair.x,(ma.x+mb.x)/2,k);pair.y=lerp(pair.y,(ma.y+mb.y)/2,k);
         pair.r=lerp(pair.r,clamp(dist(ma,mb)*.42+MIN*.05,MIN*.07,MIN*.34),1-Math.exp(-dt*8));}}}
-  // tossed spheres: fly, get caught by a raised finger / palm / thumb-index, fuse on contact, or explode at the edge
-  for(let i=free.length-1;i>=0;i--){const f=free[i];f.t+=dt;f.x+=f.vx*dt;f.y+=f.vy*dt;const d=Math.pow(.6,dt);f.vx*=d;f.vy*=d;
-    let done=false;
-    for(const h of hs){if(done)break;if(h.key===f.from&&f.t<.35)continue;
-      if(h.orb&&h.orb.type!==PURPLE&&h.orb.type!==f.type&&dist(h.orb,f)<(h.orb.r+f.r)*1.05){
-        h.orb={x:(h.orb.x+f.x)/2,y:(h.orb.y+f.y)/2,r:h.orb.r+f.r*.8,type:PURPLE,born:now,seed:7,mode:'',ox:h.orb.ox,oy:h.orb.oy};fuseFx(h.orb.x,h.orb.y);done=true;break;}
-      if(h.orb||h.inPair||h.gest==='fist')continue;
-      const pts=[];if(h.gest==='open'){pts.push(h.pts[9]);}else if(h.gest==='spread'){pts.push(pinchMid(h));}
-      else h.up.forEach((u,j)=>{if(u)pts.push(h.pts[TIPS[j]]);});
-      for(const q of pts)if(dist(q,f)<f.r+h.scale*.7){h.orb={x:f.x,y:f.y,r:f.r,type:f.type,born:now,seed:f.seed,mode:'',ox:f.x-h.c.x,oy:f.y-h.c.y};h.charge=.3;wave(f.x,f.y,f.r*3,.5,.3);done=true;break;}}
-    if(!done&&(f.x<-f.r||f.x>W+f.r||f.y<-f.r||f.y>H+f.r||f.t>3)){explode(f);done=true;}
-    if(done)free.splice(i,1);}
-  for(let i=shots.length-1;i>=0;i--){const s=shots[i];s.t+=dt;s.x+=s.vx*dt;s.y+=s.vy*dt;s.r*=1+dt*1.1;
-    if(s.x<-s.r*.5||s.x>W+s.r*.5||s.y<-s.r*.5||s.y>H+s.r*.5||s.t>.9){explode(s);shots.splice(i,1);}}
+  for(let i=shots.length-1;i>=0;i--){const q=shots[i];q.t+=dt;const e=Math.min(1,q.t/q.dur),h=q.hand&&hands[q.hand];
+    if(h&&alive(h,now)){const p=h.pts,cx=(p[0].x+p[5].x+p[17].x)/3,cy=(p[0].y+p[5].y+p[17].y)/3,k=1-Math.exp(-dt*12);q.x=lerp(q.x,cx,k);q.y=lerp(q.y,cy,k);}
+    q.x=lerp(q.x,W/2,e*e*.25);q.y=lerp(q.y,H/2,e*e*.25);
+    q.r=lerp(q.r0,(q.big?.75:.5)*MIN,e*e*e);
+    if(e>=1){explode(q);shots.splice(i,1);}}
 }
 
 /* ================= draw ================= */
@@ -383,14 +348,12 @@ function frame(now){
     put(b.x,b.y,lerp(b.r0,b.r1,easeOut(e)),b.type,b.seed,1,Math.pow(1-e,1.6));}
   for(let i=oi;i<orbPool.length;i++)orbPool[i].visible=false;
 
-  for(let i=0;i<4;i++){const w=waves[i];if(!w){waveU[i].set(0,0,0,0);continue;}w.t+=dt;const e=w.t/w.dur;
-    if(e>=1){waveU[i].set(0,0,0,0);continue;}waveU[i].set(w.x/W,1-w.y/H,(w.maxR*easeOut(e))/H,w.str*(1-e));}
-  for(let i=waves.length-1;i>=0;i--)if(waves[i].t>waves[i].dur)waves.splice(i,1);
-  const fu=fin.uniforms;fu.uFlash.value=flashV;fu.uTint.value.set(...tint);fu.uInv.value=invV>.5?1:0;fu.uCA.value=caV;
-  flashV*=Math.pow(.0005,dt);invV-=dt*7;caV*=Math.pow(.03,dt);if(caV<.01)caV=0;
+  const fl=$('flash');fl.style.opacity=flashV.toFixed(3);fl.style.background=`rgb(${tint.map(v=>Math.round(v*255)).join(',')})`;
+  $('stage').classList.toggle('inv',invV>.5);
+  flashV*=Math.pow(.0005,dt);invV-=dt*7;
   const sx=shake>.4?rnd(-shake,shake):0,sy=shake>.4?rnd(-shake,shake):0;shake*=Math.pow(.02,dt);
-  cam.position.set(-sx,sy,0);
-  composer.render(dt);
+  $('stage').style.transform=shake>.4?`translate(${sx}px,${sy}px)`:'';
+  renderer.render(scene,cam);
   if(now-hudT>250){hudT=now;$('hud').textContent=VERSION+(hs.length?'  ·  '+hs.map(h=>(h.label==='Right'?'L ':h.label==='Left'?'R ':'')+h.gest).join(' / '):'');}
   requestAnimationFrame(frame);
 }
@@ -404,10 +367,9 @@ $('go').onclick=async()=>{
   $('err').textContent='';
   try{
     if(!navigator.mediaDevices?.getUserMedia)throw new Error('no-api');
-    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:H>W?720:1280},height:{ideal:H>W?1280:720},aspectRatio:{ideal:W/H}},audio:false});
+    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280},height:{ideal:960}},audio:false});
     video.srcObject=stream;await video.play();
-    const tex=new THREE.VideoTexture(video);tex.colorSpace=THREE.NoColorSpace;tex.generateMipmaps=false;tex.minFilter=tex.magFilter=THREE.LinearFilter;bgMat.uniforms.uVid.value=tex;bgMat.uniforms.uHas.value=1;
-    updateMap();camReady=true;
+        updateMap();camReady=true;
     $('start').classList.add('hide');$('bar').classList.remove('hide');$('help').classList.remove('hide');
     setTimeout(()=>$('help').classList.add('hide'),9000);
   }catch(e){
@@ -416,7 +378,8 @@ $('go').onclick=async()=>{
 };
 $('bHelp').onclick=()=>$('help').classList.toggle('hide');
 $('bBone').onclick=()=>{showBones=!showBones;};
-if(TEST){$('start').classList.add('hide');window.__hs={onResults,hands,get pair(){return pair},free,shots,booms};}
+$('bFit').onclick=()=>{FILL=!FILL;video.style.objectFit=FILL?'cover':'contain';updateMap();};
+if(TEST){$('start').classList.add('hide');window.__hs={onResults,hands,get pair(){return pair},shots,booms};}
 requestAnimationFrame(frame);
 </script>
 </body>
