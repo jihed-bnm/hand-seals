@@ -2,7 +2,7 @@
 
 Webcam hand-sign app with anime-style effects. Runs fully in the browser (MediaPipe Hands + Canvas 2D). No build step, no install.
 
-**Live:** https://jihed-bnm.github.io/hand-seal/
+**Live:** https://jihed-bnm.github.io/hand-seals/
 
 ## Seals
 | Seal | How | Effect |
