@@ -50,7 +50,7 @@ video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transf
 <script type="module">
 import * as THREE from 'three';
 
-const VERSION='v8 · plain camera';
+const VERSION='v9 · throw + real explosions';
 const $=id=>document.getElementById(id);
 const TEST=new URLSearchParams(location.search).has('test');
 const MOBILE=matchMedia('(pointer:coarse)').matches;
@@ -109,7 +109,7 @@ function auraMesh(k){if(!auraPool[k]){const m=new THREE.Mesh(quad,new THREE.Shad
 const AURA_COL={idle:[[.18,.12,.5],[.45,.5,1.0]],0:[[.05,.32,.62],[.55,.92,1.0]],1:[[.5,.05,.25],[1.0,.5,.72]],2:[[.32,.08,.6],[.85,.6,1.0]]};
 
 const ORB_FS=`${NOISE}
-uniform float uT,uSeed,uType,uPow,uCh,uFade;varying vec2 vUv;
+uniform float uT,uSeed,uType,uPow,uCh,uFade,uGhost;varying vec2 vUv;
 float f4(vec2 p){float v=0.0,a=0.5;for(int i=0;i<4;i++){v+=a*vn(p);p=p*2.03+vec2(1.7,9.2);a*=0.5;}return v;}
 float warp(vec2 p){vec2 q=vec2(f4(p),f4(p+vec2(5.2,1.3)));return f4(p+2.2*q);}
 float bolt(vec2 p,float a0,float span,float rad,float amp,float seed){float r=length(p),a=atan(p.y,p.x);
@@ -145,12 +145,66 @@ void main(){vec2 p=(vUv-0.5)*6.0;float r=length(p);
       g+=(vec3(.95,.82,1.)*exp(-pow(abs(y/.005),2.0))*.8+vec3(.72,.38,1.)*exp(-abs(y)*45.0)*.45)*on;}}
   g=1.0-exp(-g);
   vec3 o=(col*ins+g*(1.0+uCh))*uPow;
-  gl_FragColor=vec4(o*uFade,ins*uFade);}`;
+  if(uGhost>0.5){gl_FragColor=vec4((glo*exp(-r*r*2.6)*.22+mix(glo,vec3(1.0),.5)*exp(-r*r*7.0)*.22)*uFade,0.0);}else gl_FragColor=vec4(o*uFade,ins*uFade);}`;
 
+
+// ---------- explosion: flash, turbulent fireball, shockwave, sparks, smoke, electric aftermath ----------
+const EXP_FS=`${NOISE}
+uniform float uP,uT,uSeed,uType;varying vec2 vUv;
+void pal(out vec3 hot,out vec3 mid,out vec3 dark){
+  if(uType<0.5){hot=vec3(.85,.97,1.);mid=vec3(.25,.7,1.);dark=vec3(.02,.1,.3);}
+  else if(uType<1.5){hot=vec3(1.,.9,.9);mid=vec3(1.,.28,.45);dark=vec3(.3,.02,.1);}
+  else{hot=vec3(.97,.9,1.);mid=vec3(.7,.35,1.);dark=vec3(.16,.03,.32);}}
+void main(){vec2 p=(vUv-0.5)*2.0;float r=length(p),a=atan(p.y,p.x),P=uP;
+  vec3 hot,mid,dark;pal(hot,mid,dark);
+  vec3 add=vec3(0.0),base=vec3(0.0);float alpha=0.0;
+  // flash core
+  add+=hot*exp(-P*12.0)*exp(-r*r*14.0)*3.0;
+  // fireball
+  float grow=1.0-pow(1.0-min(P*2.4,1.0),3.0);float R=max(.62*grow,.02);
+  float n1=fbm(p*2.6/(.35+R)+uSeed+vec2(0.0,-P*1.2));float n2=fbm(p*6.5-uSeed+vec2(P*1.7,P*.6));
+  float edge=r+(n1-.5)*R*.95;
+  float dens=smoothstep(R*1.02,R*.25,edge);
+  float erode=smoothstep(P*1.15-.12,P*1.15+.18,n2*.55+n1*.55+(1.0-r/R)*.35);
+  float fb=dens*mix(1.0,erode,smoothstep(.18,.6,P))*(1.0-smoothstep(.45,.95,P));
+  float heat=clamp((1.0-r/R)*1.3+(n1-.5)*.9-P*1.4,0.0,1.0);
+  vec3 fc=mix(dark,mid,smoothstep(0.0,.45,heat));fc=mix(fc,hot,smoothstep(.55,.92,heat));
+  add+=fc*fb*(1.5-P);alpha=max(alpha,fb*.8*(1.0-P*.5));
+  // smoke
+  float sR=.75*grow+P*.15;float sd=smoothstep(sR,sR*.3,r+(fbm(p*2.2+uSeed*1.3+vec2(0.0,-P*.8))-.5)*.4);
+  float smoke=sd*smoothstep(.15,.45,P)*(1.0-smoothstep(.55,1.0,P))*.6*smoothstep(.3,.7,n1);
+  base+=mix(dark,vec3(.06,.05,.08),.6)*smoke*.6;alpha=max(alpha,smoke);
+  // shockwave ring
+  float RR=.98*(1.0-pow(1.0-min(P*1.5,1.0),2.5));float rw=.018+.05*P;
+  float ring=exp(-pow(abs((r-RR)/rw),2.0))*(1.0-smoothstep(.25,.7,P))*(.5+.7*fbm(vec2(a*5.0,P*3.0)+uSeed));
+  add+=mix(mid,hot,.55)*ring*1.8;
+  add+=mid*exp(-pow(abs((r-RR*.82)/(rw*3.0)),2.0))*(1.0-smoothstep(.2,.6,P))*.35;
+  // sparks
+  float N=80.0;float id=floor((a/6.2832+.5)*N);float rn=h1(vec2(id,uSeed));
+  float rn2=h1(vec2(id,uSeed+3.0));float sr=(.2+rn2*1.0)*(1.0-pow(1.0-min(P*(1.2+rn*1.2),1.0),2.0));float ang=(id+.5)/N*6.2832-3.1416;
+  float da=abs(mod(a-ang+3.1416,6.2832)-3.1416)*r;
+  float streak=step(.72,rn)*exp(-da*da*20000.0)*smoothstep(sr-.05-.12*rn2,sr,r)*smoothstep(sr+.008,sr-.004,r)*(1.0-smoothstep(.3,.7,P));
+  add+=hot*streak*2.2;
+  // electric aftermath
+  float el=smoothstep(.18,.32,P)*(1.0-smoothstep(.78,1.0,P));
+  if(el>0.0){float tq=floor(uT*14.0);
+    for(int i=0;i<7;i++){float fi=float(i);float th=h1(vec2(fi,uSeed+tq))*6.2832;vec2 dir=vec2(cos(th),sin(th)),nn=vec2(-dir.y,dir.x);
+      float L=.3+.45*h1(vec2(fi+3.0,uSeed+tq));float x=dot(p,dir);
+      float y=dot(p,nn)+(fbm(vec2(x*7.0,fi*4.0+tq))-.5)*.22*x+(vn(vec2(x*40.0,fi+tq))-.5)*.02;
+      float on=smoothstep(.04,.1,x)*smoothstep(L,L*.6,x);float d=abs(y);
+      add+=(hot*exp(-pow(abs(d/.0045),2.0))*1.3+mid*exp(-d*55.0)*.6)*on*el*(.6+.4*h1(vec2(fi,tq+9.0)));}}
+  // lingering glow
+  add+=mid*exp(-r*r*5.0)*.4*smoothstep(.25,.45,P)*(1.0-P);
+  vec3 o=base+1.0-exp(-add*1.1);
+  gl_FragColor=vec4(o,clamp(alpha,0.0,1.0));}`;
+const expPool=[];
+function expMesh(i){if(!expPool[i]){const m=new THREE.Mesh(quad,new THREE.ShaderMaterial({transparent:true,depthTest:false,depthWrite:false,
+  blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,blendSrcAlpha:THREE.OneFactor,blendDstAlpha:THREE.OneMinusSrcAlphaFactor,
+  uniforms:{uP:{value:0},uT:{value:0},uSeed:{value:0},uType:{value:0}},vertexShader:VS,fragmentShader:EXP_FS}));m.renderOrder=3;scene.add(m);expPool[i]=m;}return expPool[i];}
 const orbPool=[];
 function orbMesh(i){if(!orbPool[i]){const m=new THREE.Mesh(quad,new THREE.ShaderMaterial({transparent:true,depthTest:false,depthWrite:false,
   blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,blendSrcAlpha:THREE.OneFactor,blendDstAlpha:THREE.OneMinusSrcAlphaFactor,
-  uniforms:{uT:{value:0},uSeed:{value:0},uType:{value:0},uPow:{value:1},uCh:{value:0},uFade:{value:1}},vertexShader:VS,fragmentShader:ORB_FS}));
+  uniforms:{uT:{value:0},uSeed:{value:0},uType:{value:0},uPow:{value:1},uCh:{value:0},uFade:{value:1},uGhost:{value:0}},vertexShader:VS,fragmentShader:ORB_FS}));
   m.renderOrder=2;scene.add(m);orbPool[i]=m;}return orbPool[i];}
 
 
@@ -209,7 +263,7 @@ function onResults(res){
     if(fresh){h.vel=raw.map((q,i)=>({x:lerp(h.vel[i].x,(q.x-h.raw[i].x)/dt,.6),y:lerp(h.vel[i].y,(q.y-h.raw[i].y)/dt,.6)}));
       h.vx=lerp(h.vx,(c.x-h.rc.x)/dt,.6);h.vy=lerp(h.vy,(c.y-h.rc.y)/dt,.6);}
     else{h.vel=raw.map(()=>({x:0,y:0}));h.vx=h.vy=0;h.pts=null;}
-    h.raw=raw;h.rc=c;h.seen=now;h.spd=Math.hypot(h.vx,h.vy)/MIN;
+    h.raw=raw;h.rc=c;h.seen=now;(h.hist||(h.hist=[])).push({t:now,x:c.x,y:c.y});while(h.hist.length&&now-h.hist[0].t>400)h.hist.shift();h.spd=Math.hypot(h.vx,h.vy)/MIN;
     h.scale=Math.max(1,dist(raw[0],raw[9]),dist(raw[5],raw[17])*1.35);
     const A=analyse(raw,h.scale);h.gap=A.gap;h.up=A.up;if(lab)h.label=lab;
     // a gesture must show up twice in a row before it counts (phone tracking flickers)
@@ -246,17 +300,24 @@ function anchor(h,o){const p=h.pts,g=h.gest;
 const free=[],shots=[],booms=[],dying=[];
 function kill(o){dying.push({x:o.x,y:o.y,r:o.r,type:o.type,seed:o.seed,t:0,dur:.25});wave(o.x,o.y,o.r*3,.6,.35);}
 let lockUntil=0;
-function fire(h,o){shots.push({x:o.x,y:o.y,r0:o.r,r:o.r,type:o.type,seed:o.seed,t:0,dur:o.type===PURPLE?.55:.42,hand:h?h.key:null,big:o.type===PURPLE});
-  flash(.2,COLS[o.type]);shake=Math.max(shake,o.type===PURPLE?10:5);lockUntil=performance.now()+(o.type===PURPLE?1400:500);}
+function fire(h,o){
+  let dx=0,dy=0;
+  if(h&&h.hist&&h.hist.length>1){const now=performance.now(),old=h.hist.find(q=>now-q.t<=260)||h.hist[0],cur=h.hist[h.hist.length-1];dx=cur.x-old.x;dy=cur.y-old.y;}
+  if(Math.hypot(dx,dy)<MIN*.07&&h&&h.pts){dx=h.pts[9].x-h.pts[0].x;dy=h.pts[9].y-h.pts[0].y;}
+  const[nx,ny]=norm(dx,dy),big=o.type===PURPLE,sp=MIN*(big?1.9:1.6);
+  // travel until ~80% of the way to the screen edge so the blast stays on screen
+  const tx=nx>0?(W-o.x)/nx:nx<0?-o.x/nx:1e9,ty=ny>0?(H-o.y)/ny:ny<0?-o.y/ny:1e9;
+  const tmax=clamp(Math.min(tx,ty)*.62/sp,.3,1.0);
+  shots.push({x:o.x,y:o.y,vx:nx*sp,vy:ny*sp,r0:o.r,r:o.r,type:o.type,seed:o.seed,t:0,dur:tmax,big,trail:[],tt:0});
+  flash(.06,COLS[o.type]);shake=Math.max(shake,big?8:4);lockUntil=performance.now()+(big?1800:700);}
 function bigShot(o,dx,dy){const[nx,ny]=norm(dx,dy),sp=MIN*2.6;shots.push({x:o.x,y:o.y,vx:nx*sp,vy:ny*sp,r:o.r,type:PURPLE,seed:o.seed,t:0,big:true});
   wave(o.x,o.y,o.r*4,1,.4);caV=Math.max(caV,.8);shake=Math.max(shake,10);}
 function toss(h,o){const sp=Math.max(Math.hypot(h.vx,h.vy)*1.15,MIN*1.2),[nx,ny]=norm(h.vx,h.vy);
   free.push({x:o.x,y:o.y,vx:nx*sp,vy:ny*sp,r:o.r,type:o.type,seed:o.seed,t:0,from:h.key});wave(o.x,o.y,o.r*3,.5,.35);}
-function explode(s){const x=clamp(s.x,0,W),y=clamp(s.y,0,H),big=s.big;
-  booms.push({x,y,r0:s.r,r1:Math.hypot(W,H)*(big?.85:.6),t:0,dur:big?1.2:.6,type:s.type,seed:s.seed});
-  flash(big?1:.5,COLS[s.type]);if(big)setTimeout(()=>{invV=1;},110);
-  shake=Math.max(shake,big?38:16);caV=Math.max(caV,big?1.8:.8);
-  wave(x,y,Math.hypot(W,H)*(big?.9:.5),big?1.6:1,big?1.1:.6);if(big)setTimeout(()=>wave(x,y,Math.hypot(W,H)*.6,1,.8),160);}
+function explode(s){const big=s.big,m=big?0:MIN*.3,x=clamp(s.x,Math.min(m,W/2),Math.max(W-m,W/2)),y=clamp(s.y,Math.min(m,H/2),Math.max(H-m,H/2));
+  booms.push({x,y,R:big?Math.hypot(W,H)*.62:MIN*.85,t:0,dur:big?2.8:2.0,type:s.type,seed:Math.random()*50});
+  flash(big?.95:.6,COLS[s.type]);if(big)setTimeout(()=>{invV=1;},90);
+  shake=Math.max(shake,big?40:20);}
 function fuseFx(x,y){flash(.35,COLS[PURPLE]);shake=Math.max(shake,10);caV=Math.max(caV,.8);wave(x,y,MIN*.6,1,.6);}
 let pair=null; // purple held between two pinching hands, before one hand takes it
 function endPair(){for(const k of[pair.a,pair.b])if(hands[k]){hands[k].inPair=false;}pair=null;}
@@ -308,10 +369,9 @@ function update(dt,now){
     else if(la&&lb){if(A.gest==='pinch'&&B.gest==='pinch'&&now-pair.born>400){kill({...pair,type:PURPLE});endPair();}
       else{const ma=pinchMid(A),mb=pinchMid(B),k=1-Math.exp(-dt*14);pair.x=lerp(pair.x,(ma.x+mb.x)/2,k);pair.y=lerp(pair.y,(ma.y+mb.y)/2,k);
         pair.r=lerp(pair.r,clamp(dist(ma,mb)*.42+MIN*.05,MIN*.07,MIN*.34),1-Math.exp(-dt*8));}}}
-  for(let i=shots.length-1;i>=0;i--){const q=shots[i];q.t+=dt;const e=Math.min(1,q.t/q.dur),h=q.hand&&hands[q.hand];
-    if(h&&alive(h,now)){const p=h.pts,cx=(p[0].x+p[5].x+p[17].x)/3,cy=(p[0].y+p[5].y+p[17].y)/3,k=1-Math.exp(-dt*12);q.x=lerp(q.x,cx,k);q.y=lerp(q.y,cy,k);}
-    q.x=lerp(q.x,W/2,e*e*.25);q.y=lerp(q.y,H/2,e*e*.25);
-    q.r=lerp(q.r0,(q.big?.75:.5)*MIN,e*e*e);
+  for(let i=shots.length-1;i>=0;i--){const q=shots[i];q.t+=dt;const e=Math.min(1,q.t/q.dur);
+    q.x+=q.vx*dt;q.y+=q.vy*dt;q.r=q.r0*(1+e*(q.big?.5:.25));
+    q.tt+=dt;if(q.tt>.025){q.tt=0;q.trail.push({x:q.x,y:q.y,r:q.r});if(q.trail.length>9)q.trail.shift();}
     if(e>=1){explode(q);shots.splice(i,1);}}
 }
 
@@ -335,17 +395,18 @@ function frame(now){
   update(dt,now);
   const hs=live(now);let oi=0;
   for(const k in auraPool)auraPool[k].visible=false;
-  const put=(x,y,r,type,seed,ch,fade)=>{if(r<1)return;const m=orbMesh(oi++),u=m.material.uniforms;m.visible=true;m.position.set(x,-y,0);m.scale.set(r*6,r*6,1);
-    u.uType.value=type;u.uT.value=t;u.uSeed.value=seed;u.uPow.value=1;u.uCh.value=ch||0;u.uFade.value=fade??1;};
+  const put=(x,y,r,type,seed,ch,fade,ghost)=>{if(r<1)return;const m=orbMesh(oi++),u=m.material.uniforms;m.visible=true;m.position.set(x,-y,0);m.scale.set(r*6,r*6,1);
+    u.uType.value=type;u.uT.value=t;u.uSeed.value=seed;u.uPow.value=1;u.uCh.value=ch||0;u.uFade.value=fade??1;u.uGhost.value=ghost?1:0;};
   ctx.clearRect(0,0,W,H);
   for(const h of hs){drawAura(h,t,dt);if(h.orb)put(h.orb.x,h.orb.y,h.orb.r*(h.sealT?1+.05*Math.sin(t*22):1),h.orb.type,h.orb.seed,h.sealT?1:h.charge);
     if(showBones){ctx.globalAlpha=.6;ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();for(const[a,b]of BONES){ctx.moveTo(h.pts[a].x,h.pts[a].y);ctx.lineTo(h.pts[b].x,h.pts[b].y);}ctx.stroke();ctx.globalAlpha=1;}}
   if(pair)put(pair.x,pair.y,pair.r,PURPLE,pair.seed,.6);
   for(const f of free)put(f.x,f.y,f.r,f.type,f.seed,.5);
-  for(const s of shots)put(s.x,s.y,s.r,s.type,s.seed,1);
+  for(const s of shots){s.trail.forEach((g,j)=>{const f=(j+1)/(s.trail.length+1);put(g.x,g.y,g.r*(.35+.6*f),s.type,s.seed,1,f*.8,true);});put(s.x,s.y,s.r,s.type,s.seed,1);}
   for(let i=dying.length-1;i>=0;i--){const d=dying[i];d.t+=dt;const e=d.t/d.dur;if(e>=1){dying.splice(i,1);continue;}put(d.x,d.y,d.r*(1-easeOut(e)),d.type,d.seed,1,1-e*.5);}
-  for(let i=booms.length-1;i>=0;i--){const b=booms[i];b.t+=dt;const e=b.t/b.dur;if(e>=1){booms.splice(i,1);continue;}
-    put(b.x,b.y,lerp(b.r0,b.r1,easeOut(e)),b.type,b.seed,1,Math.pow(1-e,1.6));}
+  let ei=0;for(let i=booms.length-1;i>=0;i--){const b=booms[i];b.t+=dt;const e=b.t/b.dur;if(e>=1){booms.splice(i,1);continue;}
+    const m=expMesh(ei++),u=m.material.uniforms;m.visible=true;m.position.set(b.x,-b.y,0);m.scale.set(b.R*2,b.R*2,1);u.uP.value=e;u.uT.value=t;u.uSeed.value=b.seed;u.uType.value=b.type;}
+  for(let i=ei;i<expPool.length;i++)expPool[i].visible=false;
   for(let i=oi;i<orbPool.length;i++)orbPool[i].visible=false;
 
   const fl=$('flash');fl.style.opacity=flashV.toFixed(3);fl.style.background=`rgb(${tint.map(v=>Math.round(v*255)).join(',')})`;
