@@ -227,10 +227,9 @@ void main(){ // lets the cut-out follow real edges in the picture instead of the
   float m=smoothstep(.30,.78,s/w); o=vec4(mix(textureLod(prev,uv,0.).r,m,k.z),0,0,1);
 }
 </script>
-<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
 <script>
 {
-const VERSION='sky v5',$=i=>document.getElementById(i),video=$('v'),cv=$('gl'),say=$('say');
+const VERSION='sky v6',$=i=>document.getElementById(i),video=$('v'),cv=$('gl'),say=$('say');
 const gl=cv.getContext('webgl2',{antialias:false,alpha:true,premultipliedAlpha:true,depth:false,stencil:false,powerPreference:'high-performance'});
 const phone=matchMedia('(pointer:coarse)').matches,BUDGET=phone?1.5e6:3.6e6,clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),lerp=(a,b,k)=>a+(b-a)*k,dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
 let imgs=[],A,B,C2,M,skyT,mirT,sceT,liveT,skyF,mirF,sceF,camT,maskT,matT=[],matF=[],mi=0,W=0,Hh=0,hz=0,dpr=1,scale=1,frame=0,ready=false,T=6,last=0;
@@ -246,6 +245,7 @@ function program(fs,vs='vs'){const p=gl.createProgram();for(const[k,s]of[[gl.VER
  const u={p};for(const n of['R','H','t','dpr','rip','nr','cr','me','quad','win','view','k'])u[n]=gl.getUniformLocation(p,n);return u}
 function tex(unit,s,t,min){gl.activeTexture(gl.TEXTURE0+unit);const x=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,x);for(const[k,v]of[[gl.TEXTURE_WRAP_S,s],[gl.TEXTURE_WRAP_T,t],[gl.TEXTURE_MIN_FILTER,min],[gl.TEXTURE_MAG_FILTER,gl.LINEAR]])gl.texParameteri(gl.TEXTURE_2D,k,v);return x}
 const bind=(unit,x)=>{gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,x)};
+const chip=(()=>{const x=gl.getExtension('WEBGL_debug_renderer_info'),n=x?String(gl.getParameter(x.UNMASKED_RENDERER_WEBGL)):'';return(n.match(/RTX \d+|GTX \d+|Radeon[^,(]*|Intel|Adreno[^,)]*|Mali[^,)]*|Apple|SwiftShader/)||[''])[0]})();
 const MW=phone?320:448,MH=phone?320:448;
 function setup(){A=program('skyfs');B=program('waterfs');C2=program('compfs','mvs');M=program('mattefs','mvs');const C=gl.CLAMP_TO_EDGE,L=gl.LINEAR,mm=gl.LINEAR_MIPMAP_LINEAR,U=gl.UNSIGNED_BYTE;
  const[D,N]=waves();tex(0,gl.REPEAT,gl.REPEAT,mm);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,N,N,0,gl.RGBA,U,D);gl.generateMipmap(gl.TEXTURE_2D);
@@ -255,7 +255,7 @@ function setup(){A=program('skyfs');B=program('waterfs');C2=program('compfs','mv
  const px=new Uint8Array(4);camT=tex(7,C,C,L);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,U,px);liveT=tex(12,C,C,L);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,U,px);maskT=tex(9,C,C,L);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,U,px);
  for(let i=0;i<2;i++){matT[i]=tex(10,C,C,L);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,MW,MH,0,gl.RGBA,U,null);matF[i]=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,matF[i]);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,matT[i],0);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT)}
  W=0;ready=true}
-let using=1;function size(){if(state==='idle'||!W)using=scale;const cw=innerWidth,ch=innerHeight,d=Math.min(devicePixelRatio||1,Math.sqrt(BUDGET/(cw*ch)))*using,w=Math.round(cw*d),h=Math.round(ch*d);if(w===W&&h===Hh)return false;
+let using=1;function size(){const cw=innerWidth,ch=innerHeight,d=Math.min(devicePixelRatio||1,Math.sqrt(BUDGET/(cw*ch)))*using,w=Math.round(cw*d),h=Math.round(ch*d);if(w===W&&h===Hh)return false;
  W=cv.width=w;Hh=cv.height=h;dpr=w/cw;hz=h-2*Math.round(h*(h>w?.40:.38)/2); // even row: a 2x2 pixel block must not straddle the horizon
  for(const[u,x,f,k]of[[5,skyT,skyF,1],[6,mirT,mirF,2],[11,sceT,sceF,0]]){bind(u,x);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,k?Math.ceil(w/k):w,k?Math.ceil(hz/k):h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);gl.bindFramebuffer(gl.FRAMEBUFFER,f);if(!k)gl.generateMipmap(gl.TEXTURE_2D);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,x,0)}
  return true}
@@ -266,7 +266,8 @@ function person(image,mask){ // a new camera frame with its cut-out: always used
 let drops=[],cleared=false,liveAt=-1;const smooth=(a,b,x)=>{x=clamp((x-a)/(b-a),0,1);return x*x*(3-2*x)};
 let backed=false;
 function draw(){const full=state==='open'&&grow<0;if(full!==backed){backed=full;cv.style.background=full?'#7fb4ec':'transparent'}
- if(state==='idle'){if(!cleared){gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);cleared=true}return}
+ if(state==='idle'){if(using!==scale){using=scale;size();cleared=false} /* a new sharpness only ever starts while nothing is open */
+  if(!cleared){gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);cleared=true}return}
  const all=size()||cleared;cleared=false;
  gl.bindFramebuffer(gl.FRAMEBUFFER,skyF);gl.viewport(0,0,W,hz);use(A);const cut=Math.round(hz*.42);
  if(!all){gl.enable(gl.SCISSOR_TEST);if(frame&1)gl.scissor(0,cut,W,hz-cut);else gl.scissor(0,0,W,cut)}
@@ -286,23 +287,45 @@ function drop(x,y,s){const w=innerWidth,h=innerHeight,tall=h>w,dy=y-h*(tall?.6:.
 /* ---------- camera and tracking ---------- */
 function layout(){const w=innerWidth,h=innerHeight,vw=(demo?room.width:video.videoWidth)||4,vh=(demo?room.height:video.videoHeight)||3,k=(fill?Math.max:Math.min)(w/vw,h/vh);rect={w:vw*k,h:vh*k,x:(w-vw*k)/2,y:(h-vh*k)*(fill?.28:.5)}  /* full screen trims more below than above, so heads stay in */}
 let hands=[],handsAt=0,busy=false,turn=0,havePerson=false,feet=1,crown=.1,cutter=null,cutMs=0,cuts=0,fails=0;
-function onHands(r){const now=performance.now(),out=(r.multiHandLandmarks||[]).slice(0,2).map(l=>l.map(p=>({x:rect.x+(1-p.x)*rect.w,y:rect.y+p.y*rect.h})));
+function onHands(r){handsReady=true;const now=performance.now(),out=(r.multiHandLandmarks||[]).slice(0,2).map(l=>l.map(p=>({x:rect.x+(1-p.x)*rect.w,y:rect.y+p.y*rect.h})));
  if(out.length||now-handsAt>260){hands=out;if(out.length)handsAt=now}}
-let handsModel=null;
-if(window.Hands){handsModel=new Hands({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/'+f});handsModel.setOptions({maxNumHands:2,modelComplexity:phone?0:1,minDetectionConfidence:.55,minTrackingConfidence:.5});handsModel.onResults(onHands)}
+// Both models run in their own threads. On a computer they also use the processor instead of the graphics chip, which is busy drawing.
+// Safari keeps them in the page (the way that was fixed for its late copies); add ?threads=1 to try threads there.
+const query=new URLSearchParams(location.search),cpu=query.has('cpu')?query.get('cpu')==='1':!phone&&(navigator.hardwareConcurrency||4)>=6;
+let threads=!!window.Worker&&!!window.OffscreenCanvas&&!!window.createImageBitmap&&(query.has('threads')?query.get('threads')==='1':!('GestureEvent'in window));
+const handSet={maxNumHands:2,modelComplexity:phone?0:1,minDetectionConfidence:.55,minTrackingConfidence:.5};let handsModel=null,handsReady=false,handT=null,cutT=null;
+function thread(kind,setup,most,got){const w=new Worker('track.js?'+kind),t={ready:false,busy:false,at:0,seen:-1,ms:0,fails:0,w,
+  send(now){t.busy=true;t.at=now;t.seen=video.currentTime;createImageBitmap(video).then(b=>w.postMessage({image:b},[b])).catch(()=>{t.busy=false})}};
+ w.onerror=e=>{e.preventDefault?.();inPage(e.message||'thread')};
+ w.onmessage=({data:d})=>{t.busy=false;if(d.error){console.warn(kind+' thread: '+d.error);if(!t.ready||++t.fails>5)inPage(d.error);return}if(d.ready){t.ready=true;return}t.fails=0;t.ms=lerp(t.ms||d.ms,d.ms,.2);got(d)};
+ w.postMessage({setup,most});return t}
+function startTracking(){if(threads)try{
+  handT=thread('hands',{...handSet,useCpuInference:cpu},1280,d=>{if(!demo)onHands({multiHandLandmarks:d.hands})});
+  cutT=thread('person',{modelSelection:0,selfieMode:false,useCpuInference:cpu},512,d=>{if(!d.mask)return;if(state!=='idle'&&sane(d.size))person(d.image,d.mask);d.image.close();d.mask.close()});return}catch(e){console.warn(e)}
+ inPage()}
+let paged=false;function inPage(why){ // the older way: slower, but works everywhere
+ if(paged)return;paged=true;if(why)console.warn('tracking in the page: '+why);threads=false;for(const t of[handT,cutT])t&&t.w.terminate();handT=cutT=null;
+ const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js';s.crossOrigin='anonymous';s.onload=()=>{handsModel=new Hands({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/'+f});handsModel.setOptions(handSet);handsModel.onResults(onHands)};document.head.append(s);if(source)frameCutter()}
+function frameCutter(){if(cutter)return;const f=document.createElement('iframe');f.src='person.html';f.onload=()=>{cutter=f.contentWindow;/* load the model early */cutter.cut&&cutter.cut(video)?.catch(()=>{})};document.body.append(f)}
 const small=document.createElement('canvas').getContext('2d',{willReadFrequently:true});small.canvas.width=24;small.canvas.height=48;
 let cover=-1,odd=0,skipped=0;
-function sane(mask){ // measures the outline (head height, lowest point, size) and refuses one that suddenly fills the picture or vanishes
+function measure(mask){
  small.globalCompositeOperation='copy';small.drawImage(mask,0,0,24,48);const d=small.getImageData(0,0,24,48).data;let all=0,top=-1,low=-1;
- for(let y=0;y<48;y++){let n=0;for(let x=0;x<24;x++)if(d[(y*24+x)*4+3]>140)n++;all+=n;if(n>=2){if(top<0)top=y;low=y}}
+ for(let y=0;y<48;y++){let n=0;for(let x=0;x<24;x++)if(d[(y*24+x)*4+3]>140)n++;all+=n;if(n>=2){if(top<0)top=y;low=y}}return{all,top,low}}
+function sane({all,top,low}){ // refuses an outline that suddenly fills the picture or vanishes; follows head height and lowest point
  const c=all/1152;if(c>.93||cover>.02&&(c-cover>.30||c<cover*.4)){if(c>.93||++odd<6){skipped++;return false}}
  odd=0;cover=cover<0?c:lerp(cover,c,.3);if(low>=0){crown=lerp(crown,top/48,.2);feet=lerp(feet,(low+1)/48,.12)}return true}
 let handMs=0,lastHand=0,lastCut=0;
-async function track(){ // one model at a time, spaced out so the animation never waits for them
- if(busy||demo||!source||video.readyState<2)return;const now=performance.now(),opening=state==='open'&&st<1.7||state==='closing',can=cutter&&cutter.cut;
+async function track(){
+ if(demo||!source||video.readyState<2)return;const now=performance.now(),opening=state==='open'&&st<1.7||state==='closing';
+ if(threads){ // never the same camera picture twice
+  const again=(t,every)=>t&&t.ready&&!t.busy&&now-t.at>=every&&video.currentTime!==t.seen;
+  if(again(cutT,state==='open'||state==='closing'?(cpu?28:opening?90:45):state==='window'&&charge>.5?(cpu?60:140):1e9))cutT.send(now);
+  if(again(handT,opening?1e9:state==='open'?(cpu?120:170):28))handT.send(now);return}
+ if(busy)return;const can=cutter&&cutter.cut; // in the page: one model at a time, spaced out
  const cutEvery=opening?90:state==='open'?45:state==='window'&&charge>.5?140:1e9,handEvery=opening?1e9:state==='open'?170:0;
  const wantCut=can&&now-lastCut>cutEvery,wantHand=handsModel&&now-lastHand>=handEvery;if(!wantCut&&!wantHand)return;busy=true;
- try{if(wantCut&&(!wantHand||now-lastCut>cutEvery*1.0)){const r=await cutter.cut(video);if(sane(r.segmentationMask))person(r.image,r.segmentationMask);lastCut=performance.now();cutMs=lerp(cutMs||lastCut-now,lastCut-now,.2)}
+ try{if(wantCut&&(!wantHand||now-lastCut>cutEvery*1.0)){const r=await cutter.cut(video);if(sane(measure(r.segmentationMask)))person(r.image,r.segmentationMask);lastCut=performance.now();cutMs=lerp(cutMs||lastCut-now,lastCut-now,.2)}
   else{await handsModel.send({image:video});lastHand=performance.now();handMs=lerp(handMs||lastHand-now,lastHand-now,.2)}}
  catch(e){console.error(e);if(++fails>5)cutter=null}
  busy=false}
@@ -343,7 +366,7 @@ function update(dt,now){
  const rise=T0=>{me=clamp(me+(havePerson?dt/T0:0),0,1)};
  if(state==='idle'){rest=Math.max(0,rest-dt);hold=clamp(hold+(F&&F.ok&&!rest?dt/.16:-dt/.3),0,1);
   if(F&&F.ok&&hold>=1){quad=F.Q.map(p=>({...p}));opening=.02;charge=lost=0;grow=0;me=0;havePerson=false;cover=-1;odd=0;span0=spanL=F.span;spanV=0;go('window');lookThrough(0,0)}
-  text(demo?'':hands.length<2?'Show both hands':hands.every(h=>dist(h[0],h[9])>innerHeight*.23)?'Step back a little, so your chest and arms fit too':'Make a frame with your thumbs and index fingers')}
+  text(demo?'':!handsReady&&!hands.length?'Getting ready…':hands.length<2?'Show both hands':hands.every(h=>dist(h[0],h[9])>innerHeight*.23)?'Step back a little, so your chest and arms fit too':'Make a frame with your thumbs and index fingers')}
  else if(state==='window'){
   if(F){for(let i=0;i<4;i++){quad[i].x=lerp(quad[i].x,F.Q[i].x,k);quad[i].y=lerp(quad[i].y,F.Q[i].y,k)}spanV=lerp(spanV,(F.span-spanL)/Math.max(dt,.008),.2);spanL=F.span}
   lost=F&&F.keep?0:lost+dt;if(F&&F.keep)charge=clamp(charge+dt/.55,0,1);const full=charge>=1,gone=lost>(full?1.2:.7);
@@ -372,16 +395,19 @@ function update(dt,now){
 
 /* ---------- loop ---------- */
 let sum=0,cnt=0,first=0,cutsN=0,fixed=false,fps=0,hudT=0;
-function tune(ms){fps=lerp(fps||60,1000/Math.max(ms,1),.05);if(state!=='open'||st<2||fixed||ms>200)return;sum+=ms;if(++cnt<45)return;const avg=sum/cnt;sum=cnt=0;if(avg<=(demo?18.8:25))return;
- if(using!==scale)return;if(!cutsN)first=avg;else if(cutsN>=2&&avg>first*.9){scale=1;fixed=true;return}cutsN++;scale=Math.max(.62,scale*.84);if(scale===.62)fixed=true}
+function tune(ms){fps=lerp(fps||60,1000/Math.max(ms,1),.05);if(state!=='open'||st<2||fixed||ms>200)return;sum+=ms;if(++cnt<45)return;const avg=sum/cnt;sum=cnt=0;if(avg<=Math.max(step*1.2,demo?18.8:22))return;
+ if(using!==scale)return;if(!cutsN)first=avg;else if(cutsN>=2&&avg>first*.9){scale=scale0;fixed=true;return}cutsN++;scale=Math.max(least,scale*.84);if(scale===least)fixed=true}
 const room=$('room'),rc=room.getContext('2d'),maskC=document.createElement('canvas');
-function loop(now){const ms=now-last;last=now;tune(ms);tick(Math.min(.05,ms/1000),now);requestAnimationFrame(loop)}
+// A 165 Hz screen would ask for 165 pictures a second and choke the graphics chip, so draw evenly at about 60.
+let hz60=16.7,step=16.7,seenAt=0;const beats=[];function beat(now){if(seenAt){beats.push(now-seenAt);if(beats.length>40)beats.shift();if(beats.length>=20){const a=[...beats].sort((p,q)=>p-q)[8];hz60=clamp(a,3.5,34);step=hz60*Math.max(1,Math.round(1000/hz60/62))}}seenAt=now}
+(function idleBeat(now){if(last||beats.length>=40)return;beat(now);requestAnimationFrame(idleBeat)})(0);
+function loop(now){if(now-last<step-hz60*.5){requestAnimationFrame(loop);return}const ms=now-last;last=now;tune(ms);tick(Math.min(.05,ms/1000),now);requestAnimationFrame(loop)}
 // phones are meant to be held sideways: while upright, everything waits behind the "turn" screen
 let upright=false;const flip=$('flip');
 function checkFlip(){const f=phone&&!upright&&innerHeight>innerWidth;if(flip.hidden===f)flip.hidden=!f;return f}
 $('stay').onclick=()=>{upright=true;checkFlip()};addEventListener('resize',checkFlip);checkFlip();
 function tick(dt,now){if(checkFlip())return;T+=dt;layout();if(demo)play(dt);else track();update(dt,now);if(ready)draw();if(bones)skeleton();
- if(now-hudT>400){hudT=now;$('hud').textContent=`${VERSION} · ${state} · hands ${hands.length} · ${Math.round(fps)} fps`+(state!=='idle'?` · ${W}×${Hh}`+(demo?'':cutter?` · cut ${Math.round(cutMs)}${skipped?` · skipped ${skipped}`:''}`:' · no cut-out'):'')+(demo?'':` · hand ${Math.round(handMs)} ms`)}}
+ if(now-hudT>400){hudT=now;$('hud').textContent=`${VERSION} · ${state} · hands ${hands.length} · ${Math.round(fps)} fps`+(state!=='idle'?` · ${W}×${Hh}`+(demo?'':cutter||cutT?` · cut ${Math.round(cutT?cutT.ms:cutMs)}${skipped?` · skipped ${skipped}`:''}`:' · no cut-out'):'')+(demo?'':` · hand ${Math.round(handT?handT.ms:handMs)} ms`+(threads?' · threads':'')+(chip?' · '+chip:''))}}
 let bc=null;function skeleton(){if(!bc){bc=document.createElement('canvas');bc.style.cssText='z-index:2;pointer-events:none';document.body.append(bc)}const w=innerWidth,h=innerHeight;if(bc.width!==w||bc.height!==h){bc.width=w;bc.height=h}const c=bc.getContext('2d');c.clearRect(0,0,w,h);if(!bones)return;
  for(const p of hands){const ok=ell(p).ok;c.strokeStyle=ok?'#7dffb0':'#fff';c.lineWidth=2.5;c.beginPath();for(const l of[[0,1,2,3,4],[0,5,6,7,8],[5,9,10,11,12],[9,13,14,15,16],[13,17,18,19,20],[0,17]])l.forEach((i,j)=>j?c.lineTo(p[i].x,p[i].y):c.moveTo(p[i].x,p[i].y));c.stroke()}}
 
@@ -401,7 +427,12 @@ function play(dt){pt+=dt;const w=innerWidth,h=innerHeight,s=Math.min(w,h)*.15,cx
  if(state!=='idle'){const m=maskC.getContext('2d');m.setTransform(-1,0,0,1,maskC.width,0);m.clearRect(0,0,maskC.width,maskC.height);m.fillStyle=m.strokeStyle='#fff';body(m,.5);arms(m,.5);person(room,maskC);feet=1;crown=.42-Math.min(w,h*.6)*.17*.95/h}}
 
 /* ---------- start ---------- */
-const load=Promise.all(['near','mid','far','high'].map(n=>new Promise((ok,no)=>{const m=new Image();m.onload=()=>ok(m);m.onerror=()=>no(Error(n+'.jpg missing'));m.src=n+'.jpg'}))).then(a=>{imgs=a;setup();size();/* compile and paint once now, so the first window opens without a hitch */state='open';grow=-1;drops=[];draw();state='idle';grow=0;draw()});
+const load=Promise.all(['near','mid','far','high'].map(n=>new Promise((ok,no)=>{const m=new Image();m.onload=()=>ok(m);m.onerror=()=>no(Error(n+'.jpg missing'));m.src=n+'.jpg'}))).then(a=>{imgs=a;setup();size();/* compile and paint once now, so the first window opens without a hitch */state='open';grow=-1;drops=[];draw();state='idle';grow=0;draw()}).then(judge).then(startTracking);
+// Time a few real pictures before the start, then pick the sharpest size this device can hold at a steady 60.
+let scale0=1,least=.62;async function judge(){const px=new Uint8Array(4),want=phone?12:10.5,t=[],go=()=>{state='open';grow=-1;const a=performance.now();draw();gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);state='idle';grow=0;return performance.now()-a};
+ const end=performance.now()+700;for(let i=0;i<26&&performance.now()<end&&state==='idle'&&!last;i++){t.push(go());if(i%6===5)await new Promise(r=>setTimeout(r))}
+ const s=t.slice(t.length>>1).sort((a,b)=>a-b);drawMs=s[s.length>>2]||0;if(drawMs>want){scale0=scale=clamp(Math.sqrt(want/drawMs),phone?.62:.66,1);least=Math.max(.5,scale*.7)}cleared=false;if(state==='idle')draw()}
+let drawMs=0;
 load.catch(e=>$('err').textContent='Could not load the sky: '+e.message);
 function begin(){$('start').hidden=true;$('bar').hidden=false;last=performance.now();requestAnimationFrame(loop)}
 // Android can go full screen and lock itself sideways; iPhones just need to be turned
@@ -411,7 +442,7 @@ $('go').onclick=async()=>{sideways();$('err').textContent='';$('go').disabled=tr
   const ask=v=>navigator.mediaDevices.getUserMedia({video:{facingMode:'user',...v},audio:false}),stream=await ask({width:{ideal:1280},height:{ideal:720}}).catch(e=>{if(e.name==='OverconstrainedError')return ask({});throw e});video.srcObject=stream;await video.play();
   try{const tr=stream.getVideoTracks()[0],cap=tr.getCapabilities?.();if(cap&&cap.zoom)await tr.applyConstraints({advanced:[{zoom:cap.zoom.min}]})}catch(e){}
   source=video;await load;
-  const f=document.createElement('iframe');f.src='person.html';f.onload=()=>{cutter=f.contentWindow;/* load the model early */cutter.cut&&cutter.cut(video)?.catch(()=>{})};document.body.append(f);begin()}
+  if(!threads)frameCutter();begin()}
  catch(e){$('err').textContent=e.message==='no-api'?'No camera here. Open the https link in Safari or Chrome.':e.name==='NotAllowedError'?'Camera access was blocked. Allow it and try again.':'Could not start: '+(e.message||e.name);$('go').disabled=false;$('go').textContent='Start camera'}};
 $('demo').onclick=async()=>{await load;demo=true;pt=.001;room.hidden=false;video.hidden=true;$('bBones').hidden=$('bFit').hidden=true;begin()};
 $('bFit').onclick=()=>{fill=!fill;video.style.objectFit=fill?'cover':'contain';video.style.objectPosition=fill?'50% 28%':'50% 50%';$('bFit').textContent=fill?'Whole picture':'Full screen'};
@@ -419,7 +450,7 @@ $('bBones').onclick=()=>{bones=!bones;$('bBones').setAttribute('aria-pressed',bo
 $('bClose').onclick=()=>{shut();if(demo)setTimeout(()=>pt=.001,2600)};
 let lx=0,ly=0;addEventListener('pointermove',e=>{if(state==='open'&&Math.hypot(e.clientX-lx,e.clientY-ly)>60){lx=e.clientX;ly=e.clientY;drop(lx,ly,.5)}});addEventListener('pointerdown',e=>{if(state==='open')drop(e.clientX,e.clientY,1)});
 cv.addEventListener('webglcontextlost',e=>{e.preventDefault();ready=false});cv.addEventListener('webglcontextrestored',()=>{havePerson=false;setup()});
-window.app={fake,get far(){return[far,pull,push,tiny]},get state(){return state},get hands(){return hands},set hands(h){hands=h;handsAt=performance.now()+1e6},tick,expand,shut,finger,ell,person,onHands,info:()=>({state,charge,opening,grow,me,havePerson,feet,waterline,rect,W,Hh,cutMs,cutter:!!cutter,scale,fps}),stop(){requestAnimationFrame=()=>0},demo(){demo=true}};
+window.app={fake,get far(){return[far,pull,push,tiny]},get state(){return state},get hands(){return hands},set hands(h){hands=h;handsAt=performance.now()+1e6},tick,expand,shut,finger,ell,person,onHands,info:()=>({state,charge,opening,grow,me,havePerson,feet,waterline,rect,W,Hh,cutMs:cutT?cutT.ms:cutMs,cutter:!!(cutter||cutT&&cutT.ready),scale,fps,drawMs,step,threads,ready:!!(handT?handT.ready:handsModel),skipped}),stop(){requestAnimationFrame=()=>0},demo(){demo=true}};
 
 }
 </script></body></html>
