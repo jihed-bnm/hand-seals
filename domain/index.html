@@ -171,6 +171,8 @@ out vec4 o;
 float sd(vec2 p){ float d=dot(p-quad[0],p-quad[0]), s=1.; for(int i=0,j=3;i<4;j=i,i++){ vec2 e=quad[j]-quad[i], w=p-quad[i], b=w-e*clamp(dot(w,e)/max(dot(e,e),1e-3),0.,1.); d=min(d,dot(b,b));
   bvec3 c=bvec3(p.y>=quad[i].y,p.y<quad[j].y,e.x*w.y>e.y*w.x); if(all(c)||all(not(c))) s*=-1.; } return s*sqrt(d)-win.x-win.y; }
 vec2 pic(vec2 p){ vec2 u=(p-cr.xy)/cr.zw; u.x=1.-u.x; return u; }
+vec3 shot(vec2 u,float k){ vec2 s=k/vec2(textureSize(cam,0)); if(k<.6) return textureLod(cam,u,0.).rgb;   // k: camera pixels per screen pixel / 4
+  return (textureLod(cam,u+s*vec2(1,.4),0.).rgb+textureLod(cam,u+s*vec2(-.4,1),0.).rgb+textureLod(cam,u+s*vec2(-1,-.4),0.).rgb+textureLod(cam,u+s*vec2(.4,-1),0.).rgb)*.25; }
 bool inside(vec2 u){ return u.x>0.&&u.x<1.&&u.y>0.&&u.y<1.; }
 void main(){
   vec2 f=vec2(gl_FragCoord.x,R.y-gl_FragCoord.y), n=vec2(0), bend=vec2(0), lens=vec2(0); float cover=1., d=-1e5;
@@ -187,9 +189,9 @@ void main(){
     c=textureLod(scene,vec2(s.x,R.y-s.y)/R,view.z<.98?max(0.,-log2(view.z)-.3):0.).rgb;
     c*=1.-.20*exp(d/(7.*dpr))*(1.-view.w);                                // a touch of depth on the inner edge
     if(me.x>.003){
-      float q=clamp(cr.w/R.y,.2,1.), lod=max(0.,log2(float(textureSize(cam,0).x)/cr.z)-.4); vec2 at=f+bend; float wl=me.y, k=at.y-wl, wet=view.w; vec2 u=pic(at);
+      float q=clamp(cr.w/R.y,.2,1.), lod=float(textureSize(cam,0).x)/cr.z*.28; vec2 at=f+bend; float wl=me.y, k=at.y-wl, wet=view.w; vec2 u=pic(at);
       vec3 a=vec3(0); float m=0.;
-      if(k<=0.||wet<1.){ if(inside(u)){ m=textureLod(matte,u,0.).r; m*=mix(1.,smoothstep(0.,.10,u.x)*smoothstep(1.,.90,u.x),me.w); a=textureLod(cam,u,lod).rgb;
+      if(k<=0.||wet<1.){ if(inside(u)){ m=textureLod(matte,u,0.).r; m*=mix(1.,smoothstep(0.,.10,u.x)*smoothstep(1.,.90,u.x),me.w); a=shot(u,lod);
           vec2 sun=normalize(vec2(H.y,H.x)-f+vec2(.01)); float back=textureLod(matte,u+vec2(-sun.x,sun.y)*.009,0.).r;
           a=mix(a,a*vec3(.90,.98,1.10)+vec3(.015,.035,.075),.75*wet); a+=(1.-a)*(clamp(m-back,0.,1.)*.20+m*(1.-m)*.9)*vec3(.88,.96,1.)*wet; } }
       float you=me.x*(win.x>=0.?smoothstep(-7.*dpr,7.*dpr,d+win.x+me.z):1.);   // the world changes behind you: you stay solid, except inside the hole you made
@@ -197,7 +199,7 @@ void main(){
       if(k>0.&&wet>0.){                                                 // below the waterline: your reflection
         vec2 P=vec2(f.x-H.y,R.y*.9)/max(f.y-H.x,1.), w=(textureLod(wav,P*.53+vec2(-t*.024,-t*.019),0.).rg-.5)*.8+(textureLod(wav,P*1.37+vec2(t*.036,t*.031),0.).rg-.5)*.45;
         vec2 v=pic(vec2(at.x,wl-k)+w*vec2(.018,.030)*R.y*q*min(1.,k/(R.y*.04*q))); vec3 r=c;
-        if(inside(v)) r=mix(c,textureLod(cam,v,lod+.6).rgb*vec3(.60,.76,.98)+vec3(.06,.12,.24),textureLod(matte,v,0.).r*me.x*.66*exp(-k/(R.y*.20*q)));
+        if(inside(v)) r=mix(c,shot(v,lod*1.5)*vec3(.60,.76,.98)+vec3(.06,.12,.24),textureLod(matte,v,0.).r*me.x*.66*exp(-k/(R.y*.20*q)));
         c=mix(dry,r,wet);
       } else c=dry;
       vec2 v=vec2(u.x,clamp((wl-cr.y)/cr.w-.012,0.,1.));
@@ -228,9 +230,9 @@ void main(){ // lets the cut-out follow real edges in the picture instead of the
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
 <script>
 {
-const VERSION='sky v4',$=i=>document.getElementById(i),video=$('v'),cv=$('gl'),say=$('say');
+const VERSION='sky v5',$=i=>document.getElementById(i),video=$('v'),cv=$('gl'),say=$('say');
 const gl=cv.getContext('webgl2',{antialias:false,alpha:true,premultipliedAlpha:true,depth:false,stencil:false,powerPreference:'high-performance'});
-const phone=matchMedia('(pointer:coarse)').matches,BUDGET=phone?1.9e6:3.6e6,clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),lerp=(a,b,k)=>a+(b-a)*k,dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
+const phone=matchMedia('(pointer:coarse)').matches,BUDGET=phone?1.5e6:3.6e6,clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),lerp=(a,b,k)=>a+(b-a)*k,dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
 let imgs=[],A,B,C2,M,skyT,mirT,sceT,liveT,skyF,mirF,sceF,camT,maskT,matT=[],matF=[],mi=0,W=0,Hh=0,hz=0,dpr=1,scale=1,frame=0,ready=false,T=6,last=0;
 let source=null,demo=false,fill=true,bones=false,rect={x:0,y:0,w:1,h:1};
 
@@ -250,19 +252,20 @@ function setup(){A=program('skyfs');B=program('waterfs');C2=program('compfs','mv
  const an=gl.getExtension('EXT_texture_filter_anisotropic');if(an)gl.texParameterf(gl.TEXTURE_2D,an.TEXTURE_MAX_ANISOTROPY_EXT,phone?2:4);
  imgs.forEach((m,i)=>{tex(i+1,gl.REPEAT,i<3?C:gl.REPEAT,mm);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,U,m);gl.generateMipmap(gl.TEXTURE_2D)});
  skyT=tex(5,C,C,L);mirT=tex(6,C,C,L);skyF=gl.createFramebuffer();mirF=gl.createFramebuffer();sceF=gl.createFramebuffer();sceT=tex(11,C,C,mm);
- const px=new Uint8Array(4);camT=tex(7,C,C,mm);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,U,px);liveT=tex(12,C,C,L);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,U,px);maskT=tex(9,C,C,L);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,U,px);
+ const px=new Uint8Array(4);camT=tex(7,C,C,L);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,U,px);liveT=tex(12,C,C,L);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,U,px);maskT=tex(9,C,C,L);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,U,px);
  for(let i=0;i<2;i++){matT[i]=tex(10,C,C,L);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,MW,MH,0,gl.RGBA,U,null);matF[i]=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,matF[i]);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,matT[i],0);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT)}
  W=0;ready=true}
-function size(){const cw=innerWidth,ch=innerHeight,d=Math.min(devicePixelRatio||1,Math.sqrt(BUDGET/(cw*ch)))*scale,w=Math.round(cw*d),h=Math.round(ch*d);if(w===W&&h===Hh)return false;
+let using=1;function size(){if(state==='idle'||!W)using=scale;const cw=innerWidth,ch=innerHeight,d=Math.min(devicePixelRatio||1,Math.sqrt(BUDGET/(cw*ch)))*using,w=Math.round(cw*d),h=Math.round(ch*d);if(w===W&&h===Hh)return false;
  W=cv.width=w;Hh=cv.height=h;dpr=w/cw;hz=h-2*Math.round(h*(h>w?.40:.38)/2); // even row: a 2x2 pixel block must not straddle the horizon
  for(const[u,x,f,k]of[[5,skyT,skyF,1],[6,mirT,mirF,2],[11,sceT,sceF,0]]){bind(u,x);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,k?Math.ceil(w/k):w,k?Math.ceil(hz/k):h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);gl.bindFramebuffer(gl.FRAMEBUFFER,f);if(!k)gl.generateMipmap(gl.TEXTURE_2D);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,x,0)}
  return true}
 function use(u){gl.useProgram(u.p);gl.uniform2f(u.R,W,Hh);gl.uniform4f(u.H,hz,W*(Hh>W?.54:.6),Hh>W?.70:.94,Hh>W?1:0);gl.uniform1f(u.t,T)}
 function person(image,mask){ // a new camera frame with its cut-out: always used together, so they never drift apart
- bind(7,camT);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);gl.generateMipmap(gl.TEXTURE_2D);bind(9,maskT);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,mask);
+ bind(7,camT);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);bind(9,maskT);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,mask);
  gl.useProgram(M.p);const o=1-mi;bind(10,matT[mi]);bind(8,null);gl.bindFramebuffer(gl.FRAMEBUFFER,matF[o]);gl.viewport(0,0,MW,MH);gl.uniform4f(M.k,1/(mask.width||256),1/(mask.height||256),havePerson?.92:1,0);gl.drawArrays(gl.TRIANGLES,0,3);mi=o;havePerson=true}
 let drops=[],cleared=false,liveAt=-1;const smooth=(a,b,x)=>{x=clamp((x-a)/(b-a),0,1);return x*x*(3-2*x)};
-function draw(){
+let backed=false;
+function draw(){const full=state==='open'&&grow<0;if(full!==backed){backed=full;cv.style.background=full?'#7fb4ec':'transparent'}
  if(state==='idle'){if(!cleared){gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);cleared=true}return}
  const all=size()||cleared;cleared=false;
  gl.bindFramebuffer(gl.FRAMEBUFFER,skyF);gl.viewport(0,0,W,hz);use(A);const cut=Math.round(hz*.42);
@@ -288,14 +291,18 @@ function onHands(r){const now=performance.now(),out=(r.multiHandLandmarks||[]).s
 let handsModel=null;
 if(window.Hands){handsModel=new Hands({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/'+f});handsModel.setOptions({maxNumHands:2,modelComplexity:phone?0:1,minDetectionConfidence:.55,minTrackingConfidence:.5});handsModel.onResults(onHands)}
 const small=document.createElement('canvas').getContext('2d',{willReadFrequently:true});small.canvas.width=24;small.canvas.height=48;
-function lowest(mask){small.globalCompositeOperation='copy';small.drawImage(mask,0,0,24,48);const d=small.getImageData(0,0,24,48).data;const row=y=>{let n=0;for(let x=0;x<24;x++)if(d[(y*24+x)*4+3]>140)n++;return n};for(let y=0;y<48;y++)if(row(y)>=2){crown=lerp(crown,y/48,.35);break}
- for(let y=47;y>=0;y--){let n=0;for(let x=0;x<24;x++)if(d[(y*24+x)*4+3]>140)n++;if(n>=2){feet=lerp(feet,(y+1)/48,.35);return}}}
+let cover=-1,odd=0,skipped=0;
+function sane(mask){ // measures the outline (head height, lowest point, size) and refuses one that suddenly fills the picture or vanishes
+ small.globalCompositeOperation='copy';small.drawImage(mask,0,0,24,48);const d=small.getImageData(0,0,24,48).data;let all=0,top=-1,low=-1;
+ for(let y=0;y<48;y++){let n=0;for(let x=0;x<24;x++)if(d[(y*24+x)*4+3]>140)n++;all+=n;if(n>=2){if(top<0)top=y;low=y}}
+ const c=all/1152;if(c>.93||cover>.02&&(c-cover>.30||c<cover*.4)){if(c>.93||++odd<6){skipped++;return false}}
+ odd=0;cover=cover<0?c:lerp(cover,c,.3);if(low>=0){crown=lerp(crown,top/48,.2);feet=lerp(feet,(low+1)/48,.12)}return true}
 let handMs=0,lastHand=0,lastCut=0;
 async function track(){ // one model at a time, spaced out so the animation never waits for them
  if(busy||demo||!source||video.readyState<2)return;const now=performance.now(),opening=state==='open'&&st<1.7||state==='closing',can=cutter&&cutter.cut;
  const cutEvery=opening?90:state==='open'?45:state==='window'&&charge>.5?140:1e9,handEvery=opening?1e9:state==='open'?170:0;
  const wantCut=can&&now-lastCut>cutEvery,wantHand=handsModel&&now-lastHand>=handEvery;if(!wantCut&&!wantHand)return;busy=true;
- try{if(wantCut&&(!wantHand||now-lastCut>cutEvery*1.0)){const r=await cutter.cut(video);person(r.image,r.segmentationMask);if(cuts++%6===0)lowest(r.segmentationMask);lastCut=performance.now();cutMs=lerp(cutMs||lastCut-now,lastCut-now,.2)}
+ try{if(wantCut&&(!wantHand||now-lastCut>cutEvery*1.0)){const r=await cutter.cut(video);if(sane(r.segmentationMask))person(r.image,r.segmentationMask);lastCut=performance.now();cutMs=lerp(cutMs||lastCut-now,lastCut-now,.2)}
   else{await handsModel.send({image:video});lastHand=performance.now();handMs=lerp(handMs||lastHand-now,lastHand-now,.2)}}
  catch(e){console.error(e);if(++fails>5)cutter=null}
  busy=false}
@@ -317,7 +324,7 @@ function finger(){if(hands.length<2)return null;let[a,b]=hands.map(ell);if(a.cor
 let state='idle',quad=[0,0,0,0].map(()=>({x:0,y:0})),hold=0,lost=0,opening=0,charge=0,span0=0,spanV=0,spanL=0,grow=0,me=0,waterline=0,st=0,closeT=0,nextDrop=0,tips=[];
 // Once the domain is open the camera flies back: you end up small, standing in the sun's reflection.
 // SMALL is how tall you are then, as a share of the screen, whatever your distance from the phone.
-const SMALL=.37,NEAR=1.22;let far=1,tiny=.42,pull=0,push=0,pushT=0,leaving=false,armed=false;
+const SMALL=.37,NEAR=1.22;let rest=0,far=1,tiny=.42,pull=0,push=0,pushT=0,leaving=false,armed=false;
 const horizon=()=>innerHeight*(innerHeight>innerWidth?.60:.62);
 function body(){const c=innerWidth/2,H=horizon(),wl=view[1]+H*view[2]+(waterline-H)*far,x=c+innerWidth*(innerHeight>innerWidth?.04:.10)*ease(pull)*(1-.5*push),f=waterline-rect.y,q=lerp(waterline,wl,smooth(1,.8,far));return{x:x+(rect.x-c)*far,y:q-f*far,w:rect.w*far,h:rect.h*far,wl:q}}
 const onStage=p=>{const b=body();return{x:b.x+(p.x-rect.x)*far,y:b.y+(p.y-rect.y)*far}}; // from the camera picture to where you now stand
@@ -334,8 +341,8 @@ function lookThrough(dt,k,max=1,mid=0){const w=innerWidth,h=innerHeight,q=shown(
 function update(dt,now){
  const F=finger(),k=1-Math.exp(-dt*16),M=Math.min(innerWidth,innerHeight);st+=dt;
  const rise=T0=>{me=clamp(me+(havePerson?dt/T0:0),0,1)};
- if(state==='idle'){hold=clamp(hold+(F&&F.ok?dt/.16:-dt/.3),0,1);
-  if(F&&F.ok&&hold>=1){quad=F.Q.map(p=>({...p}));opening=.02;charge=lost=0;grow=0;me=0;havePerson=false;span0=spanL=F.span;spanV=0;go('window');lookThrough(0,0)}
+ if(state==='idle'){rest=Math.max(0,rest-dt);hold=clamp(hold+(F&&F.ok&&!rest?dt/.16:-dt/.3),0,1);
+  if(F&&F.ok&&hold>=1){quad=F.Q.map(p=>({...p}));opening=.02;charge=lost=0;grow=0;me=0;havePerson=false;cover=-1;odd=0;span0=spanL=F.span;spanV=0;go('window');lookThrough(0,0)}
   text(demo?'':hands.length<2?'Show both hands':hands.every(h=>dist(h[0],h[9])>innerHeight*.23)?'Step back a little, so your chest and arms fit too':'Make a frame with your thumbs and index fingers')}
  else if(state==='window'){
   if(F){for(let i=0;i<4;i++){quad[i].x=lerp(quad[i].x,F.Q[i].x,k);quad[i].y=lerp(quad[i].y,F.Q[i].y,k)}spanV=lerp(spanV,(F.span-spanL)/Math.max(dt,.008),.2);spanL=F.span}
@@ -351,7 +358,7 @@ function update(dt,now){
   else{ // the pull-back, and gliding closer while both open hands are raised
    if(!pull&&!leaving)tiny=clamp(SMALL*innerHeight/Math.max(60,waterline-rect.y-rect.h*crown),.3,1);
    pull=clamp(pull+(leaving?-dt/1.0:dt/2.4),0,1);const up=hands.length===2&&hands.every(h=>!fist(h)&&h[9].y<innerHeight*.52&&h[12].y<h[0].y);
-   if(pull>=1&&!up)armed=true;pushT=clamp(pushT+(armed&&up&&!leaving?dt/.3:-dt/1.1),0,1);push=lerp(push,pushT>=.99||(push>.5&&pushT>.05)?1:0,1-Math.exp(-dt*2.2));if(leaving)push*=Math.exp(-dt*5);
+   if(pull>=1&&!up)armed=true;pushT=clamp(pushT+(armed&&up&&!leaving?dt/.3:-dt/1.8),0,1);push=lerp(push,pushT>=.99||(push>.5&&pushT>.05)?1:0,1-Math.exp(-dt*2.2));if(leaving)push*=Math.exp(-dt*5);
    const p=ease(pull);far=lerp(1,lerp(tiny,Math.max(tiny,.74),push),p);const z=1+(NEAR-1)*(1-p)+.10*push*p,w=innerWidth,h=innerHeight;view=[w*(1-z)/2,h*(1-z)/2,z];
    if(leaving&&pull<=0){leaving=false;go('closing');return}}
   rise(.12);
@@ -360,13 +367,13 @@ function update(dt,now){
   if(T>nextDrop){nextDrop=T+3+Math.random()*3;if(havePerson&&Math.random()<.6){const b=body();drop(b.x+b.w*(.46+.08*Math.random()),b.wl+3,.6)}else drop(innerWidth*(.1+.8*Math.random()),innerHeight*(.74+.2*Math.random()),.4)}
   text(st<2?'':!demo&&!leaving&&st>5&&st<10?'Raise both hands to come closer · close both fists to leave':'')}
  else{far=1;const x=clamp(st/1.25,0,1),e=1-ease(x);grow=Math.hypot(innerWidth,innerHeight)*1.05*Math.pow(e,1.35);opening=clamp((1-x)*4,0,1);round=M*.022*opening;reach=M*(.05+.27*e);bend=Math.min(reach*.72,M*(.012+.18*Math.sin(Math.PI*x)))*opening;heal=1e3;lookThrough(dt,30,NEAR,smooth(.35,0,x));
-  if(x>=1){hold=0;hands=[];go('idle')}}
+  if(x>=1){hold=0;rest=1.5;hands=[];go('idle')}}
  const wl=Math.max(Math.min(innerHeight*.86,rect.y+rect.h*Math.min(.985,feet)-2),innerHeight*.66);waterline=waterline&&st>.05?lerp(waterline,wl,1-Math.exp(-dt*4)):wl}
 
 /* ---------- loop ---------- */
 let sum=0,cnt=0,first=0,cutsN=0,fixed=false,fps=0,hudT=0;
 function tune(ms){fps=lerp(fps||60,1000/Math.max(ms,1),.05);if(state!=='open'||st<2||fixed||ms>200)return;sum+=ms;if(++cnt<45)return;const avg=sum/cnt;sum=cnt=0;if(avg<=(demo?18.8:25))return;
- if(!cutsN)first=avg;else if(cutsN>=2&&avg>first*.9){scale=1;fixed=true;return}cutsN++;scale=Math.max(.55,scale*.86);if(scale===.55)fixed=true}
+ if(using!==scale)return;if(!cutsN)first=avg;else if(cutsN>=2&&avg>first*.9){scale=1;fixed=true;return}cutsN++;scale=Math.max(.62,scale*.84);if(scale===.62)fixed=true}
 const room=$('room'),rc=room.getContext('2d'),maskC=document.createElement('canvas');
 function loop(now){const ms=now-last;last=now;tune(ms);tick(Math.min(.05,ms/1000),now);requestAnimationFrame(loop)}
 // phones are meant to be held sideways: while upright, everything waits behind the "turn" screen
@@ -374,7 +381,7 @@ let upright=false;const flip=$('flip');
 function checkFlip(){const f=phone&&!upright&&innerHeight>innerWidth;if(flip.hidden===f)flip.hidden=!f;return f}
 $('stay').onclick=()=>{upright=true;checkFlip()};addEventListener('resize',checkFlip);checkFlip();
 function tick(dt,now){if(checkFlip())return;T+=dt;layout();if(demo)play(dt);else track();update(dt,now);if(ready)draw();if(bones)skeleton();
- if(now-hudT>400){hudT=now;$('hud').textContent=`${VERSION} · ${state} · hands ${hands.length} · ${Math.round(fps)} fps`+(state!=='idle'?` · ${W}×${Hh}`+(demo?'':cutter?` · cut ${Math.round(cutMs)}`:' · no cut-out'):'')+(demo?'':` · hand ${Math.round(handMs)} ms`)}}
+ if(now-hudT>400){hudT=now;$('hud').textContent=`${VERSION} · ${state} · hands ${hands.length} · ${Math.round(fps)} fps`+(state!=='idle'?` · ${W}×${Hh}`+(demo?'':cutter?` · cut ${Math.round(cutMs)}${skipped?` · skipped ${skipped}`:''}`:' · no cut-out'):'')+(demo?'':` · hand ${Math.round(handMs)} ms`)}}
 let bc=null;function skeleton(){if(!bc){bc=document.createElement('canvas');bc.style.cssText='z-index:2;pointer-events:none';document.body.append(bc)}const w=innerWidth,h=innerHeight;if(bc.width!==w||bc.height!==h){bc.width=w;bc.height=h}const c=bc.getContext('2d');c.clearRect(0,0,w,h);if(!bones)return;
  for(const p of hands){const ok=ell(p).ok;c.strokeStyle=ok?'#7dffb0':'#fff';c.lineWidth=2.5;c.beginPath();for(const l of[[0,1,2,3,4],[0,5,6,7,8],[5,9,10,11,12],[9,13,14,15,16],[13,17,18,19,20],[0,17]])l.forEach((i,j)=>j?c.lineTo(p[i].x,p[i].y):c.moveTo(p[i].x,p[i].y));c.stroke()}}
 
