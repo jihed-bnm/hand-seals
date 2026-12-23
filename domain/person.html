@@ -6,7 +6,7 @@ let ok=null;const model=new SelfieSegmentation({locateFile:f=>'https://cdn.jsdel
 model.setOptions({modelSelection:0,selfieMode:false});model.onResults(r=>ok&&ok(r));
 // copy the picture into this frame first: the model cannot read a video that belongs to another page
 const pic=document.createElement('canvas'),g=pic.getContext('2d');
-window.cut=video=>new Promise((yes,no)=>{const w=video.videoWidth,h=video.videoHeight,k=Math.min(1,960/Math.max(w,h));if(!w)return no(Error('camera not ready'));
+window.cut=video=>new Promise((yes,no)=>{const w=video.videoWidth,h=video.videoHeight,k=Math.min(1,1280/Math.max(w,h));if(!w)return no(Error('camera not ready'));
  const W=Math.round(w*k),H=Math.round(h*k);if(pic.width!==W||pic.height!==H){pic.width=W;pic.height=H}g.drawImage(video,0,0,W,H);
  ok=r=>{ok=null;yes({image:pic,segmentationMask:r.segmentationMask})};model.send({image:pic}).catch(no)});
 </script>

@@ -1,12 +1,14 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Endless Sky</title>
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#fff;font:500 16px/1.45 system-ui,sans-serif;touch-action:none}
 video,canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
-video{object-fit:contain;transform:scaleX(-1)}
+video{object-fit:cover;transform:scaleX(-1)}
+#room{transform:scaleX(-1)}
 #gl{pointer-events:none}
 #start{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;color:#12306f;background:linear-gradient(#2f86e4,#a9dbfb 48%,#fffaf2 60%,#b5caf6 72%,#5b93e6)}
 h1{margin:0;font-size:clamp(44px,12vw,84px);line-height:1;letter-spacing:-.02em;color:#fff;text-shadow:0 2px 24px #1a56b4}
@@ -15,9 +17,9 @@ button{font:600 16px/1 system-ui,sans-serif;height:48px;padding:0 24px;border:0;
 #go{background:#12306f;color:#fff;height:56px;padding:0 34px;border-radius:28px;font-size:18px}
 button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 #err{color:#8c1230;min-height:1.4em}
-#say{position:fixed;left:16px;right:16px;bottom:52px;z-index:3;text-align:center;font-size:19px;font-weight:600;text-shadow:0 1px 10px #000a;pointer-events:none;transition:opacity .4s}
-#hud{position:fixed;left:12px;bottom:12px;z-index:3;font-size:12px;opacity:.75;pointer-events:none;text-shadow:0 1px 4px #000}
-#bar{position:fixed;right:12px;top:12px;z-index:4;display:flex;gap:8px}
+#say{position:fixed;left:16px;right:16px;bottom:calc(52px + env(safe-area-inset-bottom));z-index:3;text-align:center;font-size:19px;font-weight:600;text-shadow:0 1px 10px #000a;pointer-events:none;transition:opacity .4s}
+#hud{position:fixed;left:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:3;font-size:12px;opacity:.75;pointer-events:none;text-shadow:0 1px 4px #000}
+#bar{position:fixed;right:12px;top:calc(12px + env(safe-area-inset-top));z-index:4;display:flex;gap:8px}
 #bar button{height:44px;padding:0 16px;background:#0007;color:#fff;font-size:14px}
 [hidden]{display:none!important}
 iframe{position:fixed;width:2px;height:2px;left:0;top:0;opacity:0;border:0;pointer-events:none}
@@ -30,7 +32,7 @@ iframe{position:fixed;width:2px;height:2px;left:0;top:0;opacity:0;border:0;point
 <p>Make a frame with your fingers, hold it, then pull your hands apart.</p>
 <button id="go">Start camera</button><button id="demo">Preview without camera</button><div id="err" role="alert"></div></div>
 <div id="say"></div><div id="hud"></div>
-<div id="bar" hidden><button id="bClose" hidden>Close domain</button><button id="bBones" aria-pressed="false">Hands</button><button id="bFit">Fill</button></div>
+<div id="bar" hidden><button id="bClose" hidden>Close domain</button><button id="bBones" aria-pressed="false">Hands</button><button id="bFit">Whole picture</button></div>
 <script id="vs" type="x-shader">#version 300 es
 precision highp float; precision highp sampler2D;
 // H: horizon height and sun x in pixels, z = cloud scale, w = 1 on tall screens
@@ -103,12 +105,6 @@ float sq(float x){return x*x;}
 vec3 paleAt(float x){ return mix(vec3(.80,.905,.985),vec3(1.,.985,.965),exp(-x*x*3.)); }
 uniform float dpr; uniform sampler2D sky, mirror; uniform vec4 rip[8]; uniform int nr;
 flat in float seen; out vec4 o;
-uniform sampler2D cam, matte;
-uniform vec4 cr;          // where the camera picture sits on screen: x, y, w, h
-uniform vec4 me;          // how visible you are, waterline, flash, 1 = fade the picture's sides
-uniform vec2 quad[4]; uniform vec2 win;   // the finger frame, and how far it has grown (-1 = whole screen)
-float sdQuad(vec2 p){ float d=dot(p-quad[0],p-quad[0]), s=1.; for(int i=0,j=3;i<4;j=i,i++){ vec2 e=quad[j]-quad[i], w=p-quad[i], b=w-e*clamp(dot(w,e)/max(dot(e,e),1e-3),0.,1.); d=min(d,dot(b,b));
-  bvec3 c=bvec3(p.y>=quad[i].y,p.y<quad[j].y,e.x*w.y>e.y*w.x); if(all(c)||all(not(c))) s*=-1.; } return s*sqrt(d); }
 float h1(vec2 p){vec3 a=fract(vec3(p.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
 // thin flat dashes of sunlight. Each one flickers; near the sun's column they are lit most of the time
 float dashes(float x,float dy,float k,float seed,float wide){
@@ -122,7 +118,6 @@ float dashes(float x,float dy,float k,float seed,float wide){
   return on*smoothstep(aa,-aa*.3,abs(fy-(b-.5)*.3+.05*sin(fx*14.+t*1.6+a*6.))-th)*smoothstep(.9,2.6,h/dpr);
 }
 void main(){
-  vec2 wave=vec2(0);
   float up=gl_FragCoord.y-(R.y-H.x); vec2 q=vec2(gl_FragCoord.x-H.y,up); vec3 c;
   if(up>=0.) { ivec2 k=ivec2(gl_FragCoord.x,up), m=ivec2(R.x,H.x)-1; c=texelFetch(sky,k,0).rgb;  // crisp: undo the softness of the painted layers
     vec3 b=texelFetch(sky,min(k+ivec2(1,0),m),0).rgb+texelFetch(sky,max(k-ivec2(1,0),ivec2(0)),0).rgb+texelFetch(sky,min(k+ivec2(0,1),m),0).rgb+texelFetch(sky,max(k-ivec2(0,1),ivec2(0)),0).rgb;
@@ -136,7 +131,6 @@ void main(){
       rg+=d/D*sin(x*46.)*env; crest+=max(0.,cos(x*46.+.9))*env; }
     float gust=smoothstep(.35,.75,texture(wav,P*.07+vec2(-t*.009,t*.006)).b);
     vec2 n=g*(.055+.10*gust)*(.45+.55*smoothstep(0.,.16,z))+rg*.30*min(1.,z*5.);
-    wave=n;
     vec2 off=n*vec2(.075,.15)*R.y*(.25+.75*smoothstep(0.,.5,z));
     vec3 s=texture(mirror,vec2(gl_FragCoord.x+off.x,abs(dy*1.02+off.y))/vec2(R.x,H.x)).rgb;   // the sky is already drawn, so just reflect it
     c=mix(s*mix(vec3(1.),vec3(.895,.93,.985),smoothstep(0.,.30,z)),mix(vec3(.66,.74,.95),vec3(.22,.45,.82),z),(.09+.19*z)*smoothstep(0.,.25,z));
@@ -154,31 +148,59 @@ void main(){
   }
   c=mix(vec3(dot(c,vec3(.25,.6,.15))),c,1.09); c=c+c*(1.-c)*.05;          // clear, bright grade
   c+=(fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))-.5)/255.; // no colour banding
-  vec2 f=vec2(gl_FragCoord.x,R.y-gl_FragCoord.y);
-  if(me.x>.003){                                              // you, standing in the water
-    float wl=me.y, k=f.y-wl; vec2 at=f; if(k>0.){ at.y=wl-k; at+=wave*vec2(.10,.16)*R.y*min(1.,k/(R.y*.04)); }
-    vec2 u=(at-cr.xy)/cr.zw; u.x=1.-u.x;
-    if(u.x>0.&&u.x<1.&&u.y>0.&&u.y<1.){
-      float m=textureLod(matte,u,0.).r*me.x; if(me.w>.5) m*=smoothstep(0.,.07,u.x)*smoothstep(1.,.93,u.x);
-      vec3 a=textureLod(cam,u,0.).rgb; float lum=dot(a,vec3(.3,.6,.1));
-      if(k>0.) c=mix(c,a*vec3(.60,.76,.98)+vec3(.06,.12,.24),m*.66*exp(-k/(R.y*.20)));
-      else{ vec2 sun=normalize(vec2(H.y,H.x)-f+vec2(.01)); float back=textureLod(matte,u+vec2(-sun.x,sun.y)*.016,0.).r;
-        a=mix(a,a*vec3(.90,.98,1.10)+vec3(.015,.035,.075),.75);  // daylight from the sky around you
-        c=mix(c,a,m); c+=(1.-c)*(clamp(m-back,0.,1.)*.34+m*(1.-m)*1.3)*vec3(.88,.96,1.);
-      }
+  o=vec4(c,1);
+}
+</script>
+<script id="compfs" type="x-shader">#version 300 es
+precision highp float; precision highp sampler2D;
+uniform vec2 R; uniform vec4 H; uniform float t, dpr; uniform sampler2D wav, scene, cam, live, matte;
+uniform vec4 cr;        // where the camera picture sits on screen: x, y, w, h
+uniform vec4 me;        // how visible you are, waterline, how far the first hole has closed behind your hands, 1 = fade the picture's sides
+uniform vec2 quad[4];   // the frame between your fingers
+uniform vec4 win;       // growth (-1 = whole screen), corner rounding, how hard space bends, how far the bend reaches
+uniform vec4 view;      // where the small view of the domain sits: x, y, scale, how settled it is
+out vec4 o;
+float sd(vec2 p){ float d=dot(p-quad[0],p-quad[0]), s=1.; for(int i=0,j=3;i<4;j=i,i++){ vec2 e=quad[j]-quad[i], w=p-quad[i], b=w-e*clamp(dot(w,e)/max(dot(e,e),1e-3),0.,1.); d=min(d,dot(b,b));
+  bvec3 c=bvec3(p.y>=quad[i].y,p.y<quad[j].y,e.x*w.y>e.y*w.x); if(all(c)||all(not(c))) s*=-1.; } return s*sqrt(d)-win.x-win.y; }
+vec2 pic(vec2 p){ vec2 u=(p-cr.xy)/cr.zw; u.x=1.-u.x; return u; }
+bool inside(vec2 u){ return u.x>0.&&u.x<1.&&u.y>0.&&u.y<1.; }
+void main(){
+  vec2 f=vec2(gl_FragCoord.x,R.y-gl_FragCoord.y), n=vec2(0), bend=vec2(0); float cover=1., d=-1e5;
+  if(win.x>=0.){
+    d=sd(f); if(d>win.w*5.){ o=vec4(0); return; }
+    vec2 e=vec2(1.5*dpr,0); n=vec2(sd(f+e.xy)-d,sd(f+e.yx)-d); n/=max(length(n),1e-4);
+    bend=-n*win.z*exp(-abs(d)/win.w); cover=smoothstep(dpr,-dpr,d);
+  }
+  vec3 c=vec3(0);
+  if(cover>0.){
+    vec2 s=abs((f-bend*.8-view.xy)/view.z); s=clamp(R-abs(R-s),vec2(1),R-1.);              // the whole domain, seen small through the opening
+    c=textureLod(scene,vec2(s.x,R.y-s.y)/R,view.z<.98?max(0.,-log2(view.z)-.3):0.).rgb;
+    c*=1.-.20*exp(d/(7.*dpr))*(1.-view.w);                                // a touch of depth on the inner edge
+    if(me.x>.003){
+      vec2 at=f+bend; float wl=me.y, k=at.y-wl, wet=view.w; vec2 u=pic(at);
+      vec3 a=vec3(0); float m=0.;
+      if(k<=0.||wet<1.){ if(inside(u)){ m=textureLod(matte,u,0.).r; if(me.w>.5) m*=smoothstep(0.,.07,u.x)*smoothstep(1.,.93,u.x); a=textureLod(cam,u,0.).rgb;
+          vec2 sun=normalize(vec2(H.y,H.x)-f+vec2(.01)); float back=textureLod(matte,u+vec2(-sun.x,sun.y)*.009,0.).r;
+          a=mix(a,a*vec3(.90,.98,1.10)+vec3(.015,.035,.075),.75*wet); a+=(1.-a)*(clamp(m-back,0.,1.)*.20+m*(1.-m)*.9)*vec3(.88,.96,1.)*wet; } }
+      float you=me.x*(win.x>=0.?smoothstep(-7.*dpr,7.*dpr,d+win.x+me.z):1.);   // the world changes behind you: you stay solid, except inside the hole you made
+      vec3 dry=mix(c,a,m*you);
+      if(k>0.&&wet>0.){                                                 // below the waterline: your reflection
+        vec2 P=vec2(f.x-H.y,R.y*.9)/max(f.y-H.x,1.), w=(textureLod(wav,P*.53+vec2(-t*.024,-t*.019),0.).rg-.5)*.8+(textureLod(wav,P*1.37+vec2(t*.036,t*.031),0.).rg-.5)*.45;
+        vec2 v=pic(vec2(at.x,wl-k)+w*vec2(.018,.030)*R.y*min(1.,k/(R.y*.04))); vec3 r=c;
+        if(inside(v)) r=mix(c,textureLod(cam,v,0.).rgb*vec3(.60,.76,.98)+vec3(.06,.12,.24),textureLod(matte,v,0.).r*me.x*.66*exp(-k/(R.y*.20)));
+        c=mix(dry,r,wet);
+      } else c=dry;
+      vec2 v=vec2(u.x,clamp((wl-cr.y)/cr.w-.012,0.,1.));
+      if(v.x>0.&&v.x<1.) c=mix(c,vec3(1.),textureLod(matte,v,0.).r*me.x*wet*exp(-abs(k+sin(f.x/dpr*.11+t*2.)*1.5*dpr)/(1.7*dpr))*.55);
     }
-    vec2 v=vec2(1.-(f.x-cr.x)/cr.z,clamp((wl-cr.y)/cr.w-.012,0.,1.));
-    if(v.x>0.&&v.x<1.) c=mix(c,vec3(1.),textureLod(matte,v,0.).r*me.x*exp(-abs(k+sin(f.x/dpr*.11+t*2.)*1.5*dpr)/(1.7*dpr))*.62);
   }
-  float cover=1., rim=0.;
-  if(win.x>=0.){                                              // the window between your fingers
-    float wob=(texture(wav,f/R.y*1.1+vec2(t*.10,-t*.07)).b-.5)+(texture(wav,f/R.y*3.1-vec2(t*.16,t*.05)).b-.5)*.4;
-    float d=sdQuad(f)-win.x+wob*(9.*dpr+min(win.x,R.y*.5)*.16);
-    cover=smoothstep(.8*dpr,-.8*dpr,d); rim=(exp(-abs(d)/(2.6*dpr))*.95+exp(-abs(d)/(16.*dpr+win.x*.05))*.45)*win.y;
-    c+=(1.-c)*rim;
+  float far=0.; vec3 room=vec3(0);
+  if(cover<1.){                                                         // the room, pushed aside by the opening
+    vec2 at=f+bend, u=pic(at); far=1.-smoothstep(2.2,4.6,d/win.w); if(!inside(u)) far=0.;
+    vec2 ch=bend*.07/cr.zw*vec2(-1,1);
+    room=vec3(textureLod(live,u+ch,0.).r,textureLod(live,u,0.).g,textureLod(live,u-ch,0.).b)*(1.-.22*exp(-d/(win.w*.45)));
   }
-  c=mix(c,vec3(1.),me.z); float al=cover+(1.-cover)*clamp(rim,0.,1.);
-  o=vec4(c*cover+vec3(.80,.93,1.)*(1.-cover)*clamp(rim,0.,1.),al);
+  o=mix(vec4(room*far,far),vec4(c,1),cover);
 }
 </script>
 <script id="mvs" type="x-shader">#version 300 es
@@ -196,11 +218,11 @@ void main(){ // lets the cut-out follow real edges in the picture instead of the
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
 <script>
 {
-const VERSION='sky v1',$=i=>document.getElementById(i),video=$('v'),cv=$('gl'),say=$('say');
+const VERSION='sky v2',$=i=>document.getElementById(i),video=$('v'),cv=$('gl'),say=$('say');
 const gl=cv.getContext('webgl2',{antialias:false,alpha:true,premultipliedAlpha:true,depth:false,stencil:false,powerPreference:'high-performance'});
 const phone=matchMedia('(pointer:coarse)').matches,BUDGET=phone?1.9e6:3.6e6,clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),lerp=(a,b,k)=>a+(b-a)*k,dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
-let imgs=[],A,B,M,skyT,mirT,skyF,mirF,camT,maskT,matT=[],matF=[],mi=0,W=0,Hh=0,hz=0,dpr=1,scale=1,frame=0,ready=false,T=6,last=0;
-let source=null,demo=false,fill=false,bones=false,rect={x:0,y:0,w:1,h:1};
+let imgs=[],A,B,C2,M,skyT,mirT,sceT,liveT,skyF,mirF,sceF,camT,maskT,matT=[],matF=[],mi=0,W=0,Hh=0,hz=0,dpr=1,scale=1,frame=0,ready=false,T=6,last=0;
+let source=null,demo=false,fill=true,bones=false,rect={x:0,y:0,w:1,h:1};
 
 /* ---------- drawing ---------- */
 function waves(){const N=256,g=(x,y,p,s)=>{x=(x%p+p)%p;y=(y%p+p)%p;let h=Math.imul(x,374761393)+Math.imul(y,668265263)+Math.imul(s,2246822519|0)|0;h=Math.imul(h^h>>>13,1274126177);const a=(h>>>16&255)/255*6.2832;return[Math.cos(a),Math.sin(a)]},f=t=>t*t*t*(t*(t*6-15)+10);
@@ -208,28 +230,28 @@ function waves(){const N=256,g=(x,y,p,s)=>{x=(x%p+p)%p;y=(y%p+p)%p;let h=Math.im
  const H=new Float32Array(N*N);for(let y=0;y<N;y++)for(let x=0;x<N;x++){let v=0,a=1,p=5;for(let o=0;o<4;o++){v+=a*n(x/N*p,y/N*p,p,o);a*=.46;p*=2}H[y*N+x]=v}
  const D=new Uint8Array(N*N*4),c=v=>Math.max(0,Math.min(255,Math.round(v)));for(let y=0;y<N;y++)for(let x=0;x<N;x++){const k=y*N+x,e=H[y*N+(x+1)%N]-H[y*N+(x+N-1)%N],w=H[((y+1)%N)*N+x]-H[((y+N-1)%N)*N+x];D.set([c(127.5+e*900),c(127.5+w*900),c(127.5+H[k]*175),255],k*4)}return[D,N]}
 function program(fs,vs='vs'){const p=gl.createProgram();for(const[k,s]of[[gl.VERTEX_SHADER,$(vs).textContent],[gl.FRAGMENT_SHADER,$(fs).textContent]]){const h=gl.createShader(k);gl.shaderSource(h,s.trim());gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw Error(fs+': '+gl.getShaderInfoLog(h));gl.attachShader(p,h)}
- gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(fs+': '+gl.getProgramInfoLog(p));gl.useProgram(p);['wav','nearT','midT','farT','high','sky','mirror','cam','matte','mask','prev'].forEach((n,i)=>gl.uniform1i(gl.getUniformLocation(p,n),i));
- const u={p};for(const n of['R','H','t','dpr','rip','nr','cr','me','quad','win','k'])u[n]=gl.getUniformLocation(p,n);return u}
+ gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(fs+': '+gl.getProgramInfoLog(p));gl.useProgram(p);['wav','nearT','midT','farT','high','sky','mirror','cam','matte','mask','prev','scene','live'].forEach((n,i)=>gl.uniform1i(gl.getUniformLocation(p,n),i));
+ const u={p};for(const n of['R','H','t','dpr','rip','nr','cr','me','quad','win','view','k'])u[n]=gl.getUniformLocation(p,n);return u}
 function tex(unit,s,t,min){gl.activeTexture(gl.TEXTURE0+unit);const x=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,x);for(const[k,v]of[[gl.TEXTURE_WRAP_S,s],[gl.TEXTURE_WRAP_T,t],[gl.TEXTURE_MIN_FILTER,min],[gl.TEXTURE_MAG_FILTER,gl.LINEAR]])gl.texParameteri(gl.TEXTURE_2D,k,v);return x}
 const bind=(unit,x)=>{gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,x)};
 const MW=phone?320:448,MH=phone?320:448;
-function setup(){A=program('skyfs');B=program('waterfs');M=program('mattefs','mvs');const C=gl.CLAMP_TO_EDGE,L=gl.LINEAR,mm=gl.LINEAR_MIPMAP_LINEAR,U=gl.UNSIGNED_BYTE;
+function setup(){A=program('skyfs');B=program('waterfs');C2=program('compfs','mvs');M=program('mattefs','mvs');const C=gl.CLAMP_TO_EDGE,L=gl.LINEAR,mm=gl.LINEAR_MIPMAP_LINEAR,U=gl.UNSIGNED_BYTE;
  const[D,N]=waves();tex(0,gl.REPEAT,gl.REPEAT,mm);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,N,N,0,gl.RGBA,U,D);gl.generateMipmap(gl.TEXTURE_2D);
  const an=gl.getExtension('EXT_texture_filter_anisotropic');if(an)gl.texParameterf(gl.TEXTURE_2D,an.TEXTURE_MAX_ANISOTROPY_EXT,phone?2:4);
  imgs.forEach((m,i)=>{tex(i+1,gl.REPEAT,i<3?C:gl.REPEAT,mm);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,U,m);gl.generateMipmap(gl.TEXTURE_2D)});
- skyT=tex(5,C,C,L);mirT=tex(6,C,C,L);skyF=gl.createFramebuffer();mirF=gl.createFramebuffer();
- const px=new Uint8Array(4);camT=tex(7,C,C,L);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,U,px);maskT=tex(9,C,C,L);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,U,px);
+ skyT=tex(5,C,C,L);mirT=tex(6,C,C,L);skyF=gl.createFramebuffer();mirF=gl.createFramebuffer();sceF=gl.createFramebuffer();sceT=tex(11,C,C,mm);
+ const px=new Uint8Array(4);camT=tex(7,C,C,L);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,U,px);liveT=tex(12,C,C,L);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,U,px);maskT=tex(9,C,C,L);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,U,px);
  for(let i=0;i<2;i++){matT[i]=tex(10,C,C,L);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,MW,MH,0,gl.RGBA,U,null);matF[i]=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,matF[i]);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,matT[i],0);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT)}
  W=0;ready=true}
 function size(){const cw=innerWidth,ch=innerHeight,d=Math.min(devicePixelRatio||1,Math.sqrt(BUDGET/(cw*ch)))*scale,w=Math.round(cw*d),h=Math.round(ch*d);if(w===W&&h===Hh)return false;
  W=cv.width=w;Hh=cv.height=h;dpr=w/cw;hz=h-2*Math.round(h*(h>w?.40:.38)/2); // even row: a 2x2 pixel block must not straddle the horizon
- for(const[u,x,f,k]of[[5,skyT,skyF,1],[6,mirT,mirF,2]]){bind(u,x);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,Math.ceil(w/k),Math.ceil(hz/k),0,gl.RGBA,gl.UNSIGNED_BYTE,null);gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,x,0)}
+ for(const[u,x,f,k]of[[5,skyT,skyF,1],[6,mirT,mirF,2],[11,sceT,sceF,0]]){bind(u,x);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,k?Math.ceil(w/k):w,k?Math.ceil(hz/k):h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);gl.bindFramebuffer(gl.FRAMEBUFFER,f);if(!k)gl.generateMipmap(gl.TEXTURE_2D);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,x,0)}
  return true}
 function use(u){gl.useProgram(u.p);gl.uniform2f(u.R,W,Hh);gl.uniform4f(u.H,hz,W*(Hh>W?.54:.6),Hh>W?.70:.94,Hh>W?1:0);gl.uniform1f(u.t,T)}
 function person(image,mask){ // a new camera frame with its cut-out: always used together, so they never drift apart
  bind(7,camT);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);bind(9,maskT);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,mask);
- gl.useProgram(M.p);const o=1-mi;bind(10,matT[mi]);bind(8,null);gl.bindFramebuffer(gl.FRAMEBUFFER,matF[o]);gl.viewport(0,0,MW,MH);gl.uniform4f(M.k,1/(mask.width||256),1/(mask.height||256),havePerson?.72:1,0);gl.drawArrays(gl.TRIANGLES,0,3);mi=o;havePerson=true}
-let drops=[],cleared=false;
+ gl.useProgram(M.p);const o=1-mi;bind(10,matT[mi]);bind(8,null);gl.bindFramebuffer(gl.FRAMEBUFFER,matF[o]);gl.viewport(0,0,MW,MH);gl.uniform4f(M.k,1/(mask.width||256),1/(mask.height||256),havePerson?.92:1,0);gl.drawArrays(gl.TRIANGLES,0,3);mi=o;havePerson=true}
+let drops=[],cleared=false,liveAt=-1;const smooth=(a,b,x)=>{x=clamp((x-a)/(b-a),0,1);return x*x*(3-2*x)};
 function draw(){
  if(state==='idle'){if(!cleared){gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);cleared=true}return}
  const all=size()||cleared;cleared=false;
@@ -237,10 +259,14 @@ function draw(){
  if(!all){gl.enable(gl.SCISSOR_TEST);if(frame&1)gl.scissor(0,cut,W,hz-cut);else gl.scissor(0,0,W,cut)}
  gl.drawArrays(gl.TRIANGLES,0,3);gl.disable(gl.SCISSOR_TEST);
  gl.bindFramebuffer(gl.READ_FRAMEBUFFER,skyF);gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,mirF);gl.blitFramebuffer(0,0,W,hz,0,0,Math.ceil(W/2),Math.ceil(hz/2),gl.COLOR_BUFFER_BIT,gl.LINEAR);
- gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,W,Hh);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
- use(B);bind(10,null);bind(7,camT);bind(8,matT[mi]);gl.uniform1f(B.dpr,dpr);drops=drops.filter(d=>T-d[2]<6);gl.uniform1i(B.nr,drops.length);if(drops.length)gl.uniform4fv(B.rip,drops.flat());
- gl.uniform4f(B.cr,rect.x*dpr,rect.y*dpr,rect.w*dpr,rect.h*dpr);gl.uniform4f(B.me,havePerson?me:0,waterline*dpr,flash,rect.w<innerWidth-2?1:0);
- gl.uniform2fv(B.quad,shown().flatMap(p=>[p.x*dpr,p.y*dpr]));gl.uniform2f(B.win,grow<0?-1:grow*dpr,glow);
+ // the domain itself
+ bind(11,null);gl.bindFramebuffer(gl.FRAMEBUFFER,sceF);gl.viewport(0,0,W,Hh);use(B);gl.uniform1f(B.dpr,dpr);drops=drops.filter(d=>T-d[2]<6);gl.uniform1i(B.nr,drops.length);if(drops.length)gl.uniform4fv(B.rip,drops.flat());gl.drawArrays(gl.TRIANGLES,0,3);
+ bind(11,sceT);if(grow>=0){if(view[2]<.98)gl.generateMipmap(gl.TEXTURE_2D);
+  const src=demo?room:video;if(demo||(video.readyState>1&&video.currentTime!==liveAt)){liveAt=video.currentTime;bind(12,liveT);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src)}}
+ // the opening, you, and the room bending around it
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,W,Hh);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);use(C2);bind(10,null);bind(7,camT);bind(8,matT[mi]);gl.uniform1f(C2.dpr,dpr);
+ gl.uniform4f(C2.cr,rect.x*dpr,rect.y*dpr,rect.w*dpr,rect.h*dpr);gl.uniform4f(C2.me,havePerson?me:0,waterline*dpr,heal*dpr,rect.w<innerWidth-2?1:0);
+ gl.uniform2fv(C2.quad,shown().flatMap(p=>[p.x*dpr,p.y*dpr]));gl.uniform4f(C2.win,grow<0?-1:grow*dpr,round*dpr,bend*dpr,reach*dpr);gl.uniform4f(C2.view,view[0]*dpr,view[1]*dpr,view[2],smooth(.86,1,view[2]));
  gl.drawArrays(gl.TRIANGLES,0,3);frame++}
 function drop(x,y,s){const w=innerWidth,h=innerHeight,tall=h>w,dy=y-h*(tall?.6:.62);if(dy<h*.012)return;drops.push([(x-w*(tall?.54:.6))/dy,h*.9/dy,T,s]);if(drops.length>8)drops.shift()}
 
@@ -253,11 +279,13 @@ let handsModel=null;
 if(window.Hands){handsModel=new Hands({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/'+f});handsModel.setOptions({maxNumHands:2,modelComplexity:phone?0:1,minDetectionConfidence:.55,minTrackingConfidence:.5});handsModel.onResults(onHands)}
 const small=document.createElement('canvas').getContext('2d',{willReadFrequently:true});small.canvas.width=24;small.canvas.height=48;
 function lowest(mask){small.globalCompositeOperation='copy';small.drawImage(mask,0,0,24,48);const d=small.getImageData(0,0,24,48).data;for(let y=47;y>=0;y--){let n=0;for(let x=0;x<24;x++)if(d[(y*24+x)*4+3]>140)n++;if(n>=2){feet=lerp(feet,(y+1)/48,.35);return}}}
-async function track(){ // one model at a time, so drawing keeps its rhythm
- if(busy||demo||!source||video.readyState<2)return;busy=true;
- try{const wantCut=state!=='idle'&&cutter&&cutter.cut;turn++;
-  if(wantCut&&(state==='open'?turn%3!==0:turn%2===0)){const a=performance.now(),r=await cutter.cut(video);person(r.image,r.segmentationMask);if(cuts++%6===0)lowest(r.segmentationMask);cutMs=performance.now()-a}
-  else if(handsModel)await handsModel.send({image:video})}
+let handMs=0,lastHand=0,lastCut=0;
+async function track(){ // one model at a time, spaced out so the animation never waits for them
+ if(busy||demo||!source||video.readyState<2)return;const now=performance.now(),opening=state==='open'&&st<1.7||state==='closing',can=cutter&&cutter.cut;
+ const cutEvery=opening?90:state==='open'?45:state==='window'&&charge>.5?140:1e9,handEvery=opening?1e9:state==='open'?170:0;
+ const wantCut=can&&now-lastCut>cutEvery,wantHand=handsModel&&now-lastHand>=handEvery;if(!wantCut&&!wantHand)return;busy=true;
+ try{if(wantCut&&(!wantHand||now-lastCut>cutEvery*1.0)){const r=await cutter.cut(video);person(r.image,r.segmentationMask);if(cuts++%6===0)lowest(r.segmentationMask);lastCut=performance.now();cutMs=lerp(cutMs||lastCut-now,lastCut-now,.2)}
+  else{await handsModel.send({image:video});lastHand=performance.now();handMs=lerp(handMs||lastHand-now,lastHand-now,.2)}}
  catch(e){console.error(e);if(++fails>5)cutter=null}
  busy=false}
 
@@ -267,7 +295,7 @@ function ell(h){ // thumb and index straight and apart, the other fingers folded
  const s=dist(h[0],h[9])||1,idx=dist(h[5],h[8])/path(h,[5,6,7,8]),th=dist(h[2],h[4])/path(h,[2,3,4]);
  const a={x:h[8].x-h[5].x,y:h[8].y-h[5].y},b={x:h[4].x-h[2].x,y:h[4].y-h[2].y},cos=(a.x*b.x+a.y*b.y)/((Math.hypot(a.x,a.y)*Math.hypot(b.x,b.y))||1);
  let folded=0;for(const[t,p,m]of[[12,10,9],[16,14,13],[20,18,17]])if(dist(h[t],h[m])<dist(h[p],h[m])*1.25||dist(h[t],h[0])<dist(h[p],h[0]))folded++;
- return{s,ok:idx>.86&&dist(h[5],h[8])>s*.45&&th>.86&&dist(h[4],h[5])>s*.38&&cos<.86&&folded>=2,corner:mid(h[2],h[5]),i:h[8],t:h[4]}}
+ return{s,ok:idx>.86&&dist(h[5],h[8])>s*.45&&th>.86&&dist(h[4],h[5])>s*.38&&cos<.86&&folded>=2,corner:mid(mid(h[2],h[3]),mid(h[5],h[6])),i:h[8],t:h[4]}}
 const fist=h=>[[8,5],[12,9],[16,13],[20,17]].every(([t,m])=>dist(h[t],h[0])<dist(h[m],h[0])*1.12);
 function finger(){if(hands.length<2)return null;let[a,b]=hands.map(ell);if(a.corner.x>b.corner.x)[a,b]=[b,a];
  const cross=dist(a.i,b.t)+dist(a.t,b.i)<=dist(a.i,b.i)+dist(a.t,b.t),p=cross?b.t:b.i,q=cross?b.i:b.t,s=(a.s+b.s)/2;
@@ -275,34 +303,41 @@ function finger(){if(hands.length<2)return null;let[a,b]=hands.map(ell);if(a.cor
  return{Q,ok:a.ok&&b.ok&&gap<s*1.9&&area>s*s*.3,keep:(a.ok||b.ok)&&gap<s*2.6,span:dist(a.corner,b.corner)/s,s}}
 
 /* ---------- the story: idle -> window -> open -> closing ---------- */
-let state='idle',quad=[0,0,0,0].map(()=>({x:0,y:0})),hold=0,lost=0,opening=0,charge=0,span0=0,spanV=0,spanL=0,grow=0,glow=1,me=0,flash=0,waterline=1e4,st=0,closeT=0,nextDrop=0,tips=[],woke=0;
-const text=(t)=>{if(say.textContent!==t)say.textContent=t};
-const shown=()=>{const c={x:quad.reduce((s,p)=>s+p.x,0)/4,y:quad.reduce((s,p)=>s+p.y,0)/4},k=state==='window'?1-Math.pow(1-opening,3):state==='closing'?.05:1;return quad.map(p=>({x:c.x+(p.x-c.x)*k,y:c.y+(p.y-c.y)*k}))};
+let state='idle',quad=[0,0,0,0].map(()=>({x:0,y:0})),hold=0,lost=0,opening=0,charge=0,span0=0,spanV=0,spanL=0,grow=0,me=0,waterline=0,st=0,closeT=0,nextDrop=0,tips=[];
+let round=0,bend=0,reach=20,heal=0,view=[0,0,1],from=null;
+const text=t=>{if(say.textContent!==t)say.textContent=t},ease=x=>x*x*x*(x*(x*6-15)+10);
+const shown=()=>{const c={x:quad.reduce((s,p)=>s+p.x,0)/4,y:quad.reduce((s,p)=>s+p.y,0)/4},k=(state==='idle'?0:ease(clamp(opening,0,1)))*.90;return quad.map(p=>({x:c.x+(p.x-c.x)*k,y:c.y+(p.y-c.y)*k}))};
 function go(s){state=s;st=0;$('bClose').hidden=s!=='open'}
-function expand(){go('open');grow=0;glow=1.15;flash=.55;const c=shown();for(const[i,k]of[[0,1],[1,.8]])drop(c[i].x,innerHeight*(.74+.1*i),k);nextDrop=T+3}
-function shut(){if(state==='open'){go('closing');glow=1.1}}
+function expand(){go('open');opening=1;nextDrop=T+3}
+function shut(){if(state==='open')go('closing')}
+// the small view always holds the whole domain and stays on screen, so it becomes the full scene by itself as the opening grows
+function lookThrough(dt,k){const w=innerWidth,h=innerHeight,q=shown(),xs=q.map(p=>p.x),ys=q.map(p=>p.y),e=grow+round,x0=Math.min(...xs)-e,x1=Math.max(...xs)+e,y0=Math.min(...ys)-e,y1=Math.max(...ys)+e;
+ const s=clamp(Math.max((x1-x0)/w,(y1-y0)/(h*.94))*1.18,.24,1),X=clamp((x0+x1)/2-w*.5*s,0,w-w*s),Y=clamp((y0+y1)/2-h*.48*s,0,h-h*s),g=k?1-Math.exp(-dt*k):1;
+ view=[lerp(view[0],X,g),lerp(view[1],Y,g),lerp(view[2],s,g)]}
 function update(dt,now){
- const F=finger(),k=1-Math.exp(-dt*20);st+=dt;
- if(state==='idle'){hold=clamp(hold+(F&&F.ok?dt/.22:-dt/.3),0,1);
-  if(F&&F.ok&&hold>=1){quad=F.Q.map(p=>({...p}));opening=charge=lost=0;grow=0;glow=1;me=0;havePerson=false;span0=spanL=F.span;spanV=0;woke++;go('window')}
-  text(demo?'':hands.length<2?'Show both hands':'Make a frame with your thumbs and index fingers')}
+ const F=finger(),k=1-Math.exp(-dt*16),M=Math.min(innerWidth,innerHeight);st+=dt;
+ const rise=T0=>{me=clamp(me+(havePerson?dt/T0:0),0,1)};
+ if(state==='idle'){hold=clamp(hold+(F&&F.ok?dt/.16:-dt/.3),0,1);
+  if(F&&F.ok&&hold>=1){quad=F.Q.map(p=>({...p}));opening=.02;charge=lost=0;grow=0;me=0;havePerson=false;span0=spanL=F.span;spanV=0;go('window');lookThrough(0,0)}
+  text(demo?'':phone&&innerWidth>innerHeight?'Turn your phone upright':hands.length<2?'Show both hands':'Make a frame with your thumbs and index fingers')}
  else if(state==='window'){
-  const full=charge>=1;opening=clamp(opening+dt/.35,0,1);me=clamp(me+(havePerson?dt/.3:0),0,1);
   if(F){for(let i=0;i<4;i++){quad[i].x=lerp(quad[i].x,F.Q[i].x,k);quad[i].y=lerp(quad[i].y,F.Q[i].y,k)}spanV=lerp(spanV,(F.span-spanL)/Math.max(dt,.008),.2);spanL=F.span}
-  lost=F&&F.keep?0:lost+dt;if(F&&F.keep)charge=clamp(charge+dt/.9,0,1);
-  if(full){if(F)span0=Math.min(span0,F.span);glow=1.05+.25*Math.sin(now/90);if((F&&F.span>span0*1.38)||(!F&&spanV>1.2&&lost<.6)){expand();return}}
-  else{glow=.7+.4*charge;if(F)span0=F.span}
-  if(lost>(full?1.2:.7)){opening-=dt/.12;if(opening<=0){hold=0;go('idle')}}
+  lost=F&&F.keep?0:lost+dt;if(F&&F.keep)charge=clamp(charge+dt/.55,0,1);const full=charge>=1,gone=lost>(full?1.2:.7);
+  opening=clamp(opening+(gone?-dt/.3:dt/.55),0,1);heal=0;rise(.12);round=M*.022*opening;grow=0;bend=M*.022*opening;reach=M*.05;lookThrough(dt,12);
+  if(full){if(F)span0=Math.min(span0,F.span);if((F&&F.span>span0*1.28)||(!F&&spanV>1&&lost<.6)){expand();return}}else if(F)span0=F.span;
+  if(gone&&opening<=0){hold=0;go('idle')}
   text(full?'Now pull your hands apart':'Hold it…')}
- else if(state==='open'){const R=Math.hypot(innerWidth,innerHeight)*1.15,e=clamp(st/1.35,0,1);grow=e>=1?-1:R*Math.pow(e,2.3);me=clamp(me+(havePerson?dt/.3:0),0,1);
-  if(st>2&&hands.length===2&&hands.every(fist)){closeT+=dt;if(closeT>.6)shut()}else closeT=0;
-  // fingertips stir the water
-  hands.forEach((h,i)=>{const p=h[8],q=tips[i];if(!q||dist(p,q)>innerHeight*.07){tips[i]=p;if(st>1.4)drop(p.x,p.y,.55)}});
+ else if(state==='open'){const D=1.7,x=clamp(st/D,0,1),e=.22*x+.78*ease(x);opening=1;
+  if(x<1){grow=Math.hypot(innerWidth,innerHeight)*1.05*Math.pow(e,1.35);const b=Math.sin(Math.PI*Math.min(1,x*1.15));reach=M*(.05+.27*x);bend=Math.min(reach*.72,M*(.022+.20*Math.max(0,b)))}else grow=-1;
+  {const q=shown(),c=mid(q[0],q[2]);heal=smooth(.10,.52,x)*(Math.max(...q.map(p=>dist(p,c)))+round+12)}
+  lookThrough(dt,grow<0?0:30);if(grow<0)view=[0,0,1];rise(.12);
+  if(st>2.2&&hands.length===2&&hands.every(fist)){closeT+=dt;if(closeT>.45)shut()}else closeT=0;
+  hands.forEach((h,i)=>{const p=h[8],q=tips[i];if(!q||dist(p,q)>innerHeight*.07){tips[i]=p;if(st>1.9)drop(p.x,p.y,.55)}}); // fingertips stir the water
   if(T>nextDrop){nextDrop=T+3+Math.random()*3;if(havePerson&&Math.random()<.6)drop(rect.x+rect.w*(.4+.2*Math.random()),waterline+4,.6);else drop(innerWidth*(.1+.8*Math.random()),innerHeight*(.74+.2*Math.random()),.4)}
-  text(st<1.5?'':st<7&&!demo?'Close both fists to leave':'')}
- else{const e=clamp(st/.8,0,1);grow=Math.hypot(innerWidth,innerHeight)*1.1*Math.pow(1-e,2.3);if(e>=1){hold=0;hands=[];go('idle')}}
- flash*=Math.pow(.004,dt);
- const wl=Math.min(innerHeight*.86,rect.y+rect.h*Math.min(.985,feet)-2);waterline=waterline>1e3&&woke<2&&st<.1?wl:lerp(waterline>1e3?wl:waterline,Math.max(wl,innerHeight*.66),1-Math.exp(-dt*4))}
+  text(st<2?'':st<7&&!demo?'Close both fists to leave':'')}
+ else{const x=clamp(st/1.25,0,1),e=1-ease(x);grow=Math.hypot(innerWidth,innerHeight)*1.05*Math.pow(e,1.35);opening=clamp((1-x)*4,0,1);round=M*.022*opening;reach=M*(.05+.27*e);bend=Math.min(reach*.72,M*(.012+.18*Math.sin(Math.PI*x)))*opening;heal=1e3;lookThrough(dt,30);
+  if(x>=1){hold=0;hands=[];go('idle')}}
+ const wl=Math.max(Math.min(innerHeight*.86,rect.y+rect.h*Math.min(.985,feet)-2),innerHeight*.66);waterline=waterline&&st>.05?lerp(waterline,wl,1-Math.exp(-dt*4)):wl}
 
 /* ---------- loop ---------- */
 let sum=0,cnt=0,first=0,cutsN=0,fixed=false,fps=0,hudT=0;
@@ -311,22 +346,24 @@ function tune(ms){fps=lerp(fps||60,1000/Math.max(ms,1),.05);if(state!=='open'||s
 const room=$('room'),rc=room.getContext('2d'),maskC=document.createElement('canvas');
 function loop(now){const ms=now-last;last=now;tune(ms);tick(Math.min(.05,ms/1000),now);requestAnimationFrame(loop)}
 function tick(dt,now){T+=dt;layout();if(demo)play(dt);else track();update(dt,now);if(ready)draw();if(bones)skeleton();
- if(now-hudT>400){hudT=now;$('hud').textContent=`${VERSION} · ${state} · hands ${hands.length} · ${Math.round(fps)} fps`+(state!=='idle'?` · ${W}×${Hh}`+(demo?'':cutter?` · cut-out ${Math.round(cutMs)} ms`:' · no cut-out'):'')}}
+ if(now-hudT>400){hudT=now;$('hud').textContent=`${VERSION} · ${state} · hands ${hands.length} · ${Math.round(fps)} fps`+(state!=='idle'?` · ${W}×${Hh}`+(demo?'':cutter?` · cut ${Math.round(cutMs)}`:' · no cut-out'):'')+(demo?'':` · hand ${Math.round(handMs)} ms`)}}
 let bc=null;function skeleton(){if(!bc){bc=document.createElement('canvas');bc.style.cssText='z-index:2;pointer-events:none';document.body.append(bc)}const w=innerWidth,h=innerHeight;if(bc.width!==w||bc.height!==h){bc.width=w;bc.height=h}const c=bc.getContext('2d');c.clearRect(0,0,w,h);if(!bones)return;
  for(const p of hands){const ok=ell(p).ok;c.strokeStyle=ok?'#7dffb0':'#fff';c.lineWidth=2.5;c.beginPath();for(const l of[[0,1,2,3,4],[0,5,6,7,8],[5,9,10,11,12],[9,13,14,15,16],[13,17,18,19,20],[0,17]])l.forEach((i,j)=>j?c.lineTo(p[i].x,p[i].y):c.moveTo(p[i].x,p[i].y));c.stroke()}}
 
 /* ---------- preview without a camera ---------- */
 let pt=0;const HAND=[[0,0],[.28,-.1],[.5,-.3],[.66,-.55],[.8,-.8],[1,0],[1.35,.02],[1.62,.03],[1.88,.03],[1,.24],[1.2,.3],[1.0,.36],[.85,.32],[.95,.44],[1.1,.5],[.92,.54],[.8,.5],[.86,.6],[1,.66],[.86,.7],[.76,.66]];
 function fake(cx,cy,s,ang,flip){const c=Math.cos(ang),n=Math.sin(ang);return HAND.map(([x,y])=>{y*=flip;return{x:cx+(x*c-y*n)*s,y:cy+(x*n+y*c)*s}})}
-function play(dt){pt+=dt;const w=innerWidth,h=innerHeight,s=Math.min(w,h)*.17,cx=w/2,cy=h*.42;
- if(room.width!==w||room.height!==h||!pt){room.width=w;room.height=h}
- const pull=clamp((pt-3)/.45,0,1),sep=s*(1.25+pull*pull*2.4),on=pt>1&&pt<3.6;
- hands=on?[fake(cx-sep-s*.35,cy-s*.42,s,.06,-1),fake(cx+sep+s*.35,cy+s*.42,s,Math.PI+.06,-1)]:[];
- const g=rc.createLinearGradient(0,0,0,h);g.addColorStop(0,'#5b5148');g.addColorStop(.72,'#3a332e');g.addColorStop(.73,'#231d1a');g.addColorStop(1,'#17120f');rc.fillStyle=g;rc.fillRect(0,0,w,h);
- rc.fillStyle='#e8c98d';rc.fillRect(w*.1,h*.14,w*.16,h*.2);
- if(state!=='idle'){maskC.width=192;maskC.height=Math.round(192*h/w);const m=maskC.getContext('2d'),body=(c,W2,H2)=>{const u=Math.min(W2,H2*.6)*.17,x=W2/2,y=H2*.47;c.beginPath();c.ellipse(x,y,u*.72,u*.95,0,0,7);c.fill();c.fillRect(x-u*.3,y,u*.6,u*1.5);c.beginPath();c.moveTo(x-u*2,H2);c.bezierCurveTo(x-u*2.1,y+u*1.7,x-u*1.4,y+u*1.35,x,y+u*1.25);c.bezierCurveTo(x+u*1.4,y+u*1.35,x+u*2.1,y+u*1.7,x+u*2,H2);c.fill()};
-  m.clearRect(0,0,192,maskC.height);m.fillStyle='#fff';body(m,192,maskC.height);rc.fillStyle='#26324f';body(rc,w,h);person(room,maskC);feet=1}
- rc.fillStyle='#26324f';}
+function play(dt){pt+=dt;const w=innerWidth,h=innerHeight,s=Math.min(w,h)*.15,cx=w/2,cy=h*.55;
+ if(room.width!==w||room.height!==h){room.width=w;room.height=h;maskC.width=Math.round(w/2);maskC.height=Math.round(h/2)}
+ const z=x=>x*x*(3-2*x),up=z(clamp(pt/.8,0,1)),pull=z(clamp((pt-3)/.8,0,1)),down=z(clamp((pt-4.6)/.9,0,1)),sep=s*(1.15+pull*1.1),y=cy+(1-up)*h*.5+down*h*.5,sway=Math.sin(pt*1.7)*s*.05,on=pt<5.5;
+ const two=on?[fake(cx-sep-s*.35,y-s*.42+sway,s,.06,-1),fake(cx+sep+s*.35,y+s*.42-sway,s,Math.PI+.06,-1)]:[];hands=pt>.7&&pt<4.7?two:[];
+ const body=(c,k)=>{const u=Math.min(w,h*.6)*.17*k,x=w*k/2,y=h*k*.42;c.beginPath();c.ellipse(x,y,u*.72,u*.95,0,0,7);c.fill();c.fillRect(x-u*.3,y,u*.6,u*1.5);c.beginPath();c.moveTo(x-u*2,h*k);c.bezierCurveTo(x-u*2.1,y+u*1.7,x-u*1.4,y+u*1.35,x,y+u*1.25);c.bezierCurveTo(x+u*1.4,y+u*1.35,x+u*2.1,y+u*1.7,x+u*2,h*k);c.fill()};
+ const arms=(c,k)=>two.forEach((p,i)=>{const e=i?w*1.02:-w*.02,L=(a,b,W)=>{c.lineWidth=W*s*k;c.beginPath();c.moveTo(a.x*k,a.y*k);c.lineTo(b.x*k,b.y*k);c.stroke()};c.lineCap='round';L({x:e,y:p[0].y+h*.2},p[0],.62);L(p[0],mid(p[5],p[13]),.74);
+  for(const l of[[1,2,3,4],[5,6,7,8],[9,10,11,12],[13,14,15,16],[17,18,19,20]])for(let j=1;j<4;j++)L(p[l[j-1]],p[l[j]],.25)});
+ rc.setTransform(-1,0,0,1,w,0);const g=rc.createLinearGradient(0,0,0,h);g.addColorStop(0,'#6a5d52');g.addColorStop(.72,'#463d36');g.addColorStop(.725,'#2a2320');g.addColorStop(1,'#1b1512');rc.fillStyle=g;rc.fillRect(0,0,w,h);
+ rc.fillStyle='#e8c98d';rc.fillRect(w*.07,h*.1,w*.2,h*.2);rc.fillStyle='#463d36';rc.fillRect(w*.165,h*.1,w*.01,h*.2);rc.fillStyle='#7d4b3a';for(let i=0;i<7;i++)rc.fillRect(w*(.7+i*.033),h*(.2+.012*(i%3)),w*.026,h*(.1-.012*(i%3)));rc.fillStyle='#2d2622';rc.fillRect(w*.68,h*.3,w*.27,h*.008);
+ rc.fillStyle='#26324f';body(rc,1);rc.strokeStyle='#d9a07c';arms(rc,1);
+ if(state!=='idle'){const m=maskC.getContext('2d');m.setTransform(-1,0,0,1,maskC.width,0);m.clearRect(0,0,maskC.width,maskC.height);m.fillStyle=m.strokeStyle='#fff';body(m,.5);arms(m,.5);person(room,maskC);feet=1}}
 
 /* ---------- start ---------- */
 const load=Promise.all(['near','mid','far','high'].map(n=>new Promise((ok,no)=>{const m=new Image();m.onload=()=>ok(m);m.onerror=()=>no(Error(n+'.jpg missing'));m.src=n+'.jpg'}))).then(a=>{imgs=a;setup();size();/* compile and paint once now, so the first window opens without a hitch */state='open';grow=-1;drops=[];draw();state='idle';grow=0;draw()});
@@ -334,13 +371,13 @@ load.catch(e=>$('err').textContent='Could not load the sky: '+e.message);
 function begin(){$('start').hidden=true;$('bar').hidden=false;last=performance.now();requestAnimationFrame(loop)}
 $('go').onclick=async()=>{$('err').textContent='';$('go').disabled=true;$('go').textContent='Starting…';
  try{if(!navigator.mediaDevices?.getUserMedia)throw Error('no-api');
-  const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:false});video.srcObject=stream;await video.play();
+  const ask=v=>navigator.mediaDevices.getUserMedia({video:{facingMode:'user',...v},audio:false}),stream=await ask({width:{ideal:1280},height:{ideal:720}}).catch(e=>{if(e.name==='OverconstrainedError')return ask({});throw e});video.srcObject=stream;await video.play();
   try{const tr=stream.getVideoTracks()[0],cap=tr.getCapabilities?.();if(cap&&cap.zoom)await tr.applyConstraints({advanced:[{zoom:cap.zoom.min}]})}catch(e){}
   source=video;await load;
   const f=document.createElement('iframe');f.src='person.html';f.onload=()=>{cutter=f.contentWindow;/* load the model early */cutter.cut&&cutter.cut(video)?.catch(()=>{})};document.body.append(f);begin()}
  catch(e){$('err').textContent=e.message==='no-api'?'No camera here. Open the https link in Safari or Chrome.':e.name==='NotAllowedError'?'Camera access was blocked. Allow it and try again.':'Could not start: '+(e.message||e.name);$('go').disabled=false;$('go').textContent='Start camera'}};
 $('demo').onclick=async()=>{await load;demo=true;pt=.001;room.hidden=false;video.hidden=true;$('bBones').hidden=$('bFit').hidden=true;begin()};
-$('bFit').onclick=()=>{fill=!fill;video.style.objectFit=fill?'cover':'contain';$('bFit').textContent=fill?'Fit':'Fill'};
+$('bFit').onclick=()=>{fill=!fill;video.style.objectFit=fill?'cover':'contain';$('bFit').textContent=fill?'Whole picture':'Full screen'};
 $('bBones').onclick=()=>{bones=!bones;$('bBones').setAttribute('aria-pressed',bones);skeletonOff()};function skeletonOff(){if(!bones&&bc)bc.getContext('2d').clearRect(0,0,bc.width,bc.height)}
 $('bClose').onclick=()=>{shut();if(demo)setTimeout(()=>pt=.001,1200)};
 let lx=0,ly=0;addEventListener('pointermove',e=>{if(state==='open'&&Math.hypot(e.clientX-lx,e.clientY-ly)>60){lx=e.clientX;ly=e.clientY;drop(lx,ly,.5)}});addEventListener('pointerdown',e=>{if(state==='open')drop(e.clientX,e.clientY,1)});
