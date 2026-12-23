@@ -7,7 +7,7 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#fff;font:500 16px/1.45 system-ui,sans-serif;touch-action:none}
 video,canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
-video{object-fit:cover;transform:scaleX(-1)}
+video{object-fit:cover;object-position:50% 28%;transform:scaleX(-1)}
 #room{transform:scaleX(-1)}
 #gl{pointer-events:none}
 #start{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;color:#12306f;background:linear-gradient(#2f86e4,#a9dbfb 48%,#fffaf2 60%,#b5caf6 72%,#5b93e6)}
@@ -18,9 +18,16 @@ button{font:600 16px/1 system-ui,sans-serif;height:48px;padding:0 24px;border:0;
 button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 #err{color:#8c1230;min-height:1.4em}
 #say{position:fixed;left:16px;right:16px;bottom:calc(52px + env(safe-area-inset-bottom));z-index:3;text-align:center;font-size:19px;font-weight:600;text-shadow:0 1px 10px #000a;pointer-events:none;transition:opacity .4s}
-#hud{position:fixed;left:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:3;font-size:12px;opacity:.75;pointer-events:none;text-shadow:0 1px 4px #000}
-#bar{position:fixed;right:12px;top:calc(12px + env(safe-area-inset-top));z-index:4;display:flex;gap:8px}
+#hud{position:fixed;left:calc(12px + env(safe-area-inset-left));bottom:calc(12px + env(safe-area-inset-bottom));z-index:3;font-size:12px;opacity:.75;pointer-events:none;text-shadow:0 1px 4px #000}
+#bar{position:fixed;right:calc(12px + env(safe-area-inset-right));top:calc(12px + env(safe-area-inset-top));z-index:4;display:flex;gap:8px}
 #bar button{height:44px;padding:0 16px;background:#0007;color:#fff;font-size:14px}
+#flip{position:fixed;inset:0;z-index:6;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:28px;text-align:center;color:#fff;background:linear-gradient(#1f6fd6,#7fc1f4 60%,#4d86df)}
+#flip strong{font-size:27px;line-height:1.2}#flip p{margin:0;max-width:30ch}
+#flip i{width:62px;height:112px;border:5px solid #fff;border-radius:14px;animation:turn 2.6s ease-in-out infinite}
+#stay{background:#0003;color:#fff}
+@keyframes turn{0%,25%{transform:none}60%,100%{transform:rotate(-90deg)}}
+@media(prefers-reduced-motion:reduce){#flip i{animation:none;transform:rotate(-90deg)}}
+@media(max-height:480px){#start{gap:9px;padding:10px 24px}h1{font-size:46px}#start p{font-size:15px;max-width:60ch}#go,#demo{height:46px;padding:0 26px}#err{min-height:0}#say{bottom:calc(34px + env(safe-area-inset-bottom));font-size:17px}#bar button{height:40px}}
 [hidden]{display:none!important}
 iframe{position:fixed;width:2px;height:2px;left:0;top:0;opacity:0;border:0;pointer-events:none}
 </style></head><body>
@@ -28,9 +35,10 @@ iframe{position:fixed;width:2px;height:2px;left:0;top:0;opacity:0;border:0;point
 <canvas id="room" hidden></canvas>
 <canvas id="gl"></canvas>
 <div id="start"><h1>Endless Sky</h1>
-<p>Prop your phone up and step back until both hands fit in the picture.</p>
+<p>Prop your phone up sideways and step back until both hands fit in the picture.</p>
 <p>Make a frame with your fingers, hold it, then pull your hands apart.</p>
 <button id="go">Start camera</button><button id="demo">Preview without camera</button><div id="err" role="alert"></div></div>
+<div id="flip" hidden><i></i><strong>Turn your phone sideways</strong><p>If the screen doesn't follow, turn off rotation lock in Control Center.</p><button id="stay">Keep it upright</button></div>
 <div id="say"></div><div id="hud"></div>
 <div id="bar" hidden><button id="bClose" hidden>Close domain</button><button id="bBones" aria-pressed="false">Hands</button><button id="bFit">Whole picture</button></div>
 <script id="vs" type="x-shader">#version 300 es
@@ -218,7 +226,7 @@ void main(){ // lets the cut-out follow real edges in the picture instead of the
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
 <script>
 {
-const VERSION='sky v2',$=i=>document.getElementById(i),video=$('v'),cv=$('gl'),say=$('say');
+const VERSION='sky v3',$=i=>document.getElementById(i),video=$('v'),cv=$('gl'),say=$('say');
 const gl=cv.getContext('webgl2',{antialias:false,alpha:true,premultipliedAlpha:true,depth:false,stencil:false,powerPreference:'high-performance'});
 const phone=matchMedia('(pointer:coarse)').matches,BUDGET=phone?1.9e6:3.6e6,clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),lerp=(a,b,k)=>a+(b-a)*k,dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
 let imgs=[],A,B,C2,M,skyT,mirT,sceT,liveT,skyF,mirF,sceF,camT,maskT,matT=[],matF=[],mi=0,W=0,Hh=0,hz=0,dpr=1,scale=1,frame=0,ready=false,T=6,last=0;
@@ -271,7 +279,7 @@ function draw(){
 function drop(x,y,s){const w=innerWidth,h=innerHeight,tall=h>w,dy=y-h*(tall?.6:.62);if(dy<h*.012)return;drops.push([(x-w*(tall?.54:.6))/dy,h*.9/dy,T,s]);if(drops.length>8)drops.shift()}
 
 /* ---------- camera and tracking ---------- */
-function layout(){const w=innerWidth,h=innerHeight,vw=(demo?room.width:video.videoWidth)||4,vh=(demo?room.height:video.videoHeight)||3,k=(fill?Math.max:Math.min)(w/vw,h/vh);rect={w:vw*k,h:vh*k,x:(w-vw*k)/2,y:(h-vh*k)/2}}
+function layout(){const w=innerWidth,h=innerHeight,vw=(demo?room.width:video.videoWidth)||4,vh=(demo?room.height:video.videoHeight)||3,k=(fill?Math.max:Math.min)(w/vw,h/vh);rect={w:vw*k,h:vh*k,x:(w-vw*k)/2,y:(h-vh*k)*(fill?.28:.5)}  /* full screen trims more below than above, so heads stay in */}
 let hands=[],handsAt=0,busy=false,turn=0,havePerson=false,feet=1,cutter=null,cutMs=0,cuts=0,fails=0;
 function onHands(r){const now=performance.now(),out=(r.multiHandLandmarks||[]).slice(0,2).map(l=>l.map(p=>({x:rect.x+(1-p.x)*rect.w,y:rect.y+p.y*rect.h})));
  if(out.length||now-handsAt>260){hands=out;if(out.length)handsAt=now}}
@@ -296,7 +304,7 @@ function ell(h){ // thumb and index straight and apart, the other fingers folded
  const a={x:h[8].x-h[5].x,y:h[8].y-h[5].y},b={x:h[4].x-h[2].x,y:h[4].y-h[2].y},cos=(a.x*b.x+a.y*b.y)/((Math.hypot(a.x,a.y)*Math.hypot(b.x,b.y))||1);
  let folded=0;for(const[t,p,m]of[[12,10,9],[16,14,13],[20,18,17]])if(dist(h[t],h[m])<dist(h[p],h[m])*1.25||dist(h[t],h[0])<dist(h[p],h[0]))folded++;
  return{s,ok:idx>.86&&dist(h[5],h[8])>s*.45&&th>.86&&dist(h[4],h[5])>s*.38&&cos<.86&&folded>=2,corner:mid(mid(h[2],h[3]),mid(h[5],h[6])),i:h[8],t:h[4]}}
-const fist=h=>[[8,5],[12,9],[16,13],[20,17]].every(([t,m])=>dist(h[t],h[0])<dist(h[m],h[0])*1.12);
+const fist=h=>[[8,5],[12,9],[16,13],[20,17]].every(([t,m])=>dist(h[t],h[0])<dist(h[m],h[0])*1.05)&&dist(h[5],h[8])<dist(h[0],h[9])*.45&&dist(h[4],h[5])<dist(h[0],h[9])*.62; // really curled, thumb tucked in
 function finger(){if(hands.length<2)return null;let[a,b]=hands.map(ell);if(a.corner.x>b.corner.x)[a,b]=[b,a];
  const cross=dist(a.i,b.t)+dist(a.t,b.i)<=dist(a.i,b.i)+dist(a.t,b.t),p=cross?b.t:b.i,q=cross?b.i:b.t,s=(a.s+b.s)/2;
  const Q=[a.corner,mid(a.i,p),b.corner,mid(a.t,q)],gap=Math.max(dist(a.i,p),dist(a.t,q)),area=Math.abs((Q[2].x-Q[0].x)*(Q[3].y-Q[1].y)-(Q[3].x-Q[1].x)*(Q[2].y-Q[0].y))/2;
@@ -319,7 +327,7 @@ function update(dt,now){
  const rise=T0=>{me=clamp(me+(havePerson?dt/T0:0),0,1)};
  if(state==='idle'){hold=clamp(hold+(F&&F.ok?dt/.16:-dt/.3),0,1);
   if(F&&F.ok&&hold>=1){quad=F.Q.map(p=>({...p}));opening=.02;charge=lost=0;grow=0;me=0;havePerson=false;span0=spanL=F.span;spanV=0;go('window');lookThrough(0,0)}
-  text(demo?'':phone&&innerWidth>innerHeight?'Turn your phone upright':hands.length<2?'Show both hands':'Make a frame with your thumbs and index fingers')}
+  text(demo?'':hands.length<2?'Show both hands':'Make a frame with your thumbs and index fingers')}
  else if(state==='window'){
   if(F){for(let i=0;i<4;i++){quad[i].x=lerp(quad[i].x,F.Q[i].x,k);quad[i].y=lerp(quad[i].y,F.Q[i].y,k)}spanV=lerp(spanV,(F.span-spanL)/Math.max(dt,.008),.2);spanL=F.span}
   lost=F&&F.keep?0:lost+dt;if(F&&F.keep)charge=clamp(charge+dt/.55,0,1);const full=charge>=1,gone=lost>(full?1.2:.7);
@@ -331,7 +339,7 @@ function update(dt,now){
   if(x<1){grow=Math.hypot(innerWidth,innerHeight)*1.05*Math.pow(e,1.35);const b=Math.sin(Math.PI*Math.min(1,x*1.15));reach=M*(.05+.27*x);bend=Math.min(reach*.72,M*(.022+.20*Math.max(0,b)))}else grow=-1;
   {const q=shown(),c=mid(q[0],q[2]);heal=smooth(.10,.52,x)*(Math.max(...q.map(p=>dist(p,c)))+round+12)}
   lookThrough(dt,grow<0?0:30);if(grow<0)view=[0,0,1];rise(.12);
-  if(st>2.2&&hands.length===2&&hands.every(fist)){closeT+=dt;if(closeT>.45)shut()}else closeT=0;
+  if(st>2.2&&hands.length===2&&hands.every(fist)){closeT+=dt;if(closeT>.9)shut()}else closeT=Math.max(0,closeT-dt*3);
   hands.forEach((h,i)=>{const p=h[8],q=tips[i];if(!q||dist(p,q)>innerHeight*.07){tips[i]=p;if(st>1.9)drop(p.x,p.y,.55)}}); // fingertips stir the water
   if(T>nextDrop){nextDrop=T+3+Math.random()*3;if(havePerson&&Math.random()<.6)drop(rect.x+rect.w*(.4+.2*Math.random()),waterline+4,.6);else drop(innerWidth*(.1+.8*Math.random()),innerHeight*(.74+.2*Math.random()),.4)}
   text(st<2?'':st<7&&!demo?'Close both fists to leave':'')}
@@ -345,7 +353,11 @@ function tune(ms){fps=lerp(fps||60,1000/Math.max(ms,1),.05);if(state!=='open'||s
  if(!cutsN)first=avg;else if(cutsN>=2&&avg>first*.9){scale=1;fixed=true;return}cutsN++;scale=Math.max(.55,scale*.86);if(scale===.55)fixed=true}
 const room=$('room'),rc=room.getContext('2d'),maskC=document.createElement('canvas');
 function loop(now){const ms=now-last;last=now;tune(ms);tick(Math.min(.05,ms/1000),now);requestAnimationFrame(loop)}
-function tick(dt,now){T+=dt;layout();if(demo)play(dt);else track();update(dt,now);if(ready)draw();if(bones)skeleton();
+// phones are meant to be held sideways: while upright, everything waits behind the "turn" screen
+let upright=false;const flip=$('flip');
+function checkFlip(){const f=phone&&!upright&&innerHeight>innerWidth;if(flip.hidden===f)flip.hidden=!f;return f}
+$('stay').onclick=()=>{upright=true;checkFlip()};addEventListener('resize',checkFlip);checkFlip();
+function tick(dt,now){if(checkFlip())return;T+=dt;layout();if(demo)play(dt);else track();update(dt,now);if(ready)draw();if(bones)skeleton();
  if(now-hudT>400){hudT=now;$('hud').textContent=`${VERSION} · ${state} · hands ${hands.length} · ${Math.round(fps)} fps`+(state!=='idle'?` · ${W}×${Hh}`+(demo?'':cutter?` · cut ${Math.round(cutMs)}`:' · no cut-out'):'')+(demo?'':` · hand ${Math.round(handMs)} ms`)}}
 let bc=null;function skeleton(){if(!bc){bc=document.createElement('canvas');bc.style.cssText='z-index:2;pointer-events:none';document.body.append(bc)}const w=innerWidth,h=innerHeight;if(bc.width!==w||bc.height!==h){bc.width=w;bc.height=h}const c=bc.getContext('2d');c.clearRect(0,0,w,h);if(!bones)return;
  for(const p of hands){const ok=ell(p).ok;c.strokeStyle=ok?'#7dffb0':'#fff';c.lineWidth=2.5;c.beginPath();for(const l of[[0,1,2,3,4],[0,5,6,7,8],[5,9,10,11,12],[9,13,14,15,16],[13,17,18,19,20],[0,17]])l.forEach((i,j)=>j?c.lineTo(p[i].x,p[i].y):c.moveTo(p[i].x,p[i].y));c.stroke()}}
@@ -369,7 +381,9 @@ function play(dt){pt+=dt;const w=innerWidth,h=innerHeight,s=Math.min(w,h)*.15,cx
 const load=Promise.all(['near','mid','far','high'].map(n=>new Promise((ok,no)=>{const m=new Image();m.onload=()=>ok(m);m.onerror=()=>no(Error(n+'.jpg missing'));m.src=n+'.jpg'}))).then(a=>{imgs=a;setup();size();/* compile and paint once now, so the first window opens without a hitch */state='open';grow=-1;drops=[];draw();state='idle';grow=0;draw()});
 load.catch(e=>$('err').textContent='Could not load the sky: '+e.message);
 function begin(){$('start').hidden=true;$('bar').hidden=false;last=performance.now();requestAnimationFrame(loop)}
-$('go').onclick=async()=>{$('err').textContent='';$('go').disabled=true;$('go').textContent='Starting…';
+// Android can go full screen and lock itself sideways; iPhones just need to be turned
+function sideways(){if(!phone||upright)return;try{document.documentElement.requestFullscreen?.().then(()=>screen.orientation?.lock?.('landscape')).catch(()=>{})}catch(e){}}
+$('go').onclick=async()=>{sideways();$('err').textContent='';$('go').disabled=true;$('go').textContent='Starting…';
  try{if(!navigator.mediaDevices?.getUserMedia)throw Error('no-api');
   const ask=v=>navigator.mediaDevices.getUserMedia({video:{facingMode:'user',...v},audio:false}),stream=await ask({width:{ideal:1280},height:{ideal:720}}).catch(e=>{if(e.name==='OverconstrainedError')return ask({});throw e});video.srcObject=stream;await video.play();
   try{const tr=stream.getVideoTracks()[0],cap=tr.getCapabilities?.();if(cap&&cap.zoom)await tr.applyConstraints({advanced:[{zoom:cap.zoom.min}]})}catch(e){}
@@ -377,7 +391,7 @@ $('go').onclick=async()=>{$('err').textContent='';$('go').disabled=true;$('go').
   const f=document.createElement('iframe');f.src='person.html';f.onload=()=>{cutter=f.contentWindow;/* load the model early */cutter.cut&&cutter.cut(video)?.catch(()=>{})};document.body.append(f);begin()}
  catch(e){$('err').textContent=e.message==='no-api'?'No camera here. Open the https link in Safari or Chrome.':e.name==='NotAllowedError'?'Camera access was blocked. Allow it and try again.':'Could not start: '+(e.message||e.name);$('go').disabled=false;$('go').textContent='Start camera'}};
 $('demo').onclick=async()=>{await load;demo=true;pt=.001;room.hidden=false;video.hidden=true;$('bBones').hidden=$('bFit').hidden=true;begin()};
-$('bFit').onclick=()=>{fill=!fill;video.style.objectFit=fill?'cover':'contain';$('bFit').textContent=fill?'Whole picture':'Full screen'};
+$('bFit').onclick=()=>{fill=!fill;video.style.objectFit=fill?'cover':'contain';video.style.objectPosition=fill?'50% 28%':'50% 50%';$('bFit').textContent=fill?'Whole picture':'Full screen'};
 $('bBones').onclick=()=>{bones=!bones;$('bBones').setAttribute('aria-pressed',bones);skeletonOff()};function skeletonOff(){if(!bones&&bc)bc.getContext('2d').clearRect(0,0,bc.width,bc.height)}
 $('bClose').onclick=()=>{shut();if(demo)setTimeout(()=>pt=.001,1200)};
 let lx=0,ly=0;addEventListener('pointermove',e=>{if(state==='open'&&Math.hypot(e.clientX-lx,e.clientY-ly)>60){lx=e.clientX;ly=e.clientY;drop(lx,ly,.5)}});addEventListener('pointerdown',e=>{if(state==='open')drop(e.clientX,e.clientY,1)});
