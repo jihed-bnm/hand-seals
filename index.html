@@ -2,449 +2,54 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hand Seals</title>
-<link href="https://fonts.googleapis.com/css2?family=Yuji+Syuku&family=Zen+Kaku+Gothic+New:wght@700;900&display=swap" rel="stylesheet">
-<style>
-html,body{margin:0;height:100%;background:#000;overflow:hidden;color:#fff;font-family:"Zen Kaku Gothic New",system-ui,sans-serif;touch-action:none}
-canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
-#stage{position:fixed;inset:0;overflow:hidden}#stage.inv{filter:invert(1)}
-video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform:scaleX(-1);background:#000}
-#flash{position:fixed;inset:0;pointer-events:none;opacity:0;z-index:2}
-#start{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:24px;background:radial-gradient(circle at 50% 42%,#2a0f4a 0,#07020f 62%,#000 100%)}
-#start h1{margin:0;font:400 clamp(64px,16vw,150px)/1 "Yuji Syuku","Yu Mincho","Hiragino Mincho ProN",serif;text-shadow:0 0 30px #9b5cff,0 0 80px #5a1fd1}
-#start p{margin:0;max-width:440px;opacity:.8;font-size:16px;line-height:1.5}
-#go{font:900 18px "Zen Kaku Gothic New",sans-serif;letter-spacing:.1em;color:#fff;background:linear-gradient(135deg,#ff2d75,#7b2dff 55%,#00c8ff);border:0;border-radius:999px;padding:16px 38px;cursor:pointer;box-shadow:0 0 40px #7b2dff88}
-#err{color:#ff8a9a;max-width:460px;font-size:15px}
-#hud{position:fixed;left:12px;bottom:12px;z-index:3;font-size:12px;opacity:.6;pointer-events:none;text-shadow:0 1px 4px #000}
-#bar{position:fixed;right:12px;top:12px;z-index:4;display:flex;gap:8px}
-#bar button{width:44px;height:44px;border-radius:50%;border:1px solid #ffffff44;background:#0008;color:#fff;font:700 18px "Yuji Syuku",serif;cursor:pointer}
-#help{position:fixed;right:12px;top:64px;z-index:4;width:min(340px,calc(100vw - 24px));background:#0b0614e6;border:1px solid #ffffff22;border-radius:14px;padding:14px 16px;font-size:14px;line-height:1.45}
-#help b{color:#c9a6ff}#help div{margin:0 0 10px}#help div:last-child{margin:0}
-.hide{display:none!important}
-</style>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Call blue, red and purple with your bare hands, or open an endless sky between your fingers. Runs in the browser with your webcam.">
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='5' fill='%23d3221c'/><path d='M9 8h6M9 8v15M9 15h6M9 23h6M18 8h6v12h-3M18 8v17' stroke='white' stroke-width='2.4' fill='none'/></svg>">
+<link rel="preload" href="fonts/reggae-one.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="stage"><video id="v" playsinline muted autoplay></video>
-<canvas id="gl"></canvas>
-<canvas id="fx" style="pointer-events:none"></canvas></div>
-<div id="flash"></div>
-<div id="start">
-  <h1>蒼 · 赫 · 紫</h1>
-  <p>Prop the phone at arm's length so both hands fit, good light helps a lot.</p>
-  <button id="go">OPEN THE SEAL</button>
-  <div id="err"></div>
-</div>
-<div id="bar" class="hide"><button id="bHelp" title="Seals">?</button><button id="bBone" title="Show hand skeleton">骨</button><button id="bFit" title="Fit / fill screen">⛶</button></div>
-<div id="help" class="hide">
-  <div><b>蒼 / 赫</b> — touch thumb + index, then pull them apart. Left hand = blue, right hand = red.</div>
-  <div><b>Move it</b> — raise one finger and the sphere sits on its tip; raise another to move it. Pinch or fist to crush.</div>
-  <div><b>紫</b> — smash blue into red. No new spheres while purple is out.</div>
-  <div><b>Fire</b> — open your palm fully: the sphere leaves your palm and explodes.</div></div>
-<div id="hud"></div>
+<div id="stage"><video id="v" playsinline muted autoplay></video><canvas id="back"></canvas><canvas id="gl"></canvas><canvas id="lines"></canvas></div>
+<div id="flash" style="opacity:0"></div>
+<div id="names" aria-hidden="true"></div>
 
-<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
-<script type="importmap">
-{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
-</script>
-<script type="module">
-import * as THREE from 'three';
+<main id="cover">
+  <canvas id="ink" aria-hidden="true"></canvas>
+  <div id="title">
+    <h1>Hand Seals</h1>
+    <p>Call spheres of light with your bare hands, or open an endless sky between your fingers.</p>
+    <div class="actions"><button id="go"><b aria-hidden="true">印</b><span id="goText">Start camera</span></button><button id="seeSigns">See the signs</button></div>
+    <p id="err" role="alert"></p>
+  </div>
+</main>
 
-const VERSION='v9 · throw + real explosions';
-const $=id=>document.getElementById(id);
-const TEST=new URLSearchParams(location.search).has('test');
-const MOBILE=matchMedia('(pointer:coarse)').matches;
-const TAU=Math.PI*2;
-const rnd=(a,b)=>a+Math.random()*(b-a), clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), lerp=(a,b,t)=>a+(b-a)*t;
-const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y), easeOut=t=>1-Math.pow(1-t,3);
-const BLUE=0,RED=1,PURPLE=2;
-let FILL=false; // false = whole camera image like the iPhone camera app; true = fill the screen (crops)
+<div id="say" role="status"></div>
+<nav id="bar" hidden><button id="bClose" hidden>Close the sky</button><button id="bSigns">Signs</button><button id="bMenu" aria-expanded="false" aria-controls="menu">Options</button></nav>
+<section id="menu" aria-label="Options" hidden>
+  <label><input type="checkbox" id="oFill" checked><span>Fill the screen</span></label>
+  <label><input type="checkbox" id="oNames" checked><span>Technique names</span></label>
+  <label><input type="checkbox" id="oHints" checked><span>Hints</span></label>
+  <label><input type="checkbox" id="oBones"><span>Hand lines</span></label>
+  <button id="bFilm">Hide everything to film</button>
+  <p>Tap the screen, or press H, to bring the buttons back.</p>
+  <p id="status"></p>
+</section>
 
-/* ================= renderer ================= */
-const video=$('v'),fxc=$('fx'),ctx=fxc.getContext('2d');
-const renderer=new THREE.WebGLRenderer({canvas:$('gl'),antialias:false,alpha:true,premultipliedAlpha:true,powerPreference:'high-performance'});renderer.setClearColor(0x000000,0);
-renderer.toneMapping=THREE.NoToneMapping;
-const scene=new THREE.Scene(),cam=new THREE.OrthographicCamera(0,1,0,-1,-100,100);
-const quad=new THREE.PlaneGeometry(1,1);
-const VS=`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`;
-const NOISE=`float h1(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}
-float fbm(vec2 p){float v=0.0,a=0.5;for(int i=0;i<5;i++){v+=a*vn(p);p=p*2.03+vec2(1.7,9.2);a*=0.5;}return v;}`;
+<dialog id="guide" aria-labelledby="guideTitle">
+  <header><h2 id="guideTitle">The signs</h2><button id="guideClose">Close</button></header>
+  <ol>
+    <li><canvas></canvas><h3>Blue and red</h3><p>Pinch, then open your thumb and index finger. Left hand is blue, right hand is red.</p></li>
+    <li><canvas></canvas><h3>Purple</h3><p>Hold one in each hand and bring them together.</p></li>
+    <li><canvas></canvas><h3>Throw</h3><p>Swing your hand and open the palm. A fist or a pinch crushes the sphere.</p></li>
+    <li><canvas></canvas><h3>Endless Sky</h3><p>Make a frame with both hands, hold it, then pull your hands apart.</p></li>
+    <li><canvas></canvas><h3>Close the sky</h3><p>Hold two fists for a second. Raise both open palms to come closer instead.</p></li>
+  </ol>
+</dialog>
 
-
-
-// cursed-energy aura around each hand
-const NSEG=24,AURA_SEGS=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17],[5,13],[9,17],[0,9]];
-const AURA_R=[.11,.1,.09,.085, .2,.09,.085,.08, .2,.09,.085,.08, .2,.085,.08,.075, .2,.08,.075,.07, .22,.26,.26,.3];
-const auraPool={};
-function auraMesh(k){if(!auraPool[k]){const m=new THREE.Mesh(quad,new THREE.ShaderMaterial({transparent:true,depthTest:false,depthWrite:false,
-  blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,blendSrcAlpha:THREE.OneFactor,blendDstAlpha:THREE.OneMinusSrcAlphaFactor,
-  uniforms:{uSeg:{value:Array.from({length:NSEG},()=>new THREE.Vector4())},uR:{value:new Array(NSEG).fill(1)},uMin:{value:new THREE.Vector2()},uMax:{value:new THREE.Vector2()},uC:{value:new THREE.Vector2()},
-    uT:{value:0},uI:{value:0},uS:{value:100},uC1:{value:new THREE.Vector3()},uC2:{value:new THREE.Vector3()},uSeed:{value:Math.random()*30}},
-  vertexShader:VS,fragmentShader:`${NOISE}
-  uniform vec4 uSeg[${NSEG}];uniform float uR[${NSEG}];uniform vec2 uMin,uMax,uC;uniform float uT,uI,uS,uSeed;uniform vec3 uC1,uC2;varying vec2 vUv;
-  float cap(vec2 p,vec2 a,vec2 b){vec2 pa=p-a,ba=b-a;float k=clamp(dot(pa,ba)/max(dot(ba,ba),1e-3),0.0,1.0);return length(pa-ba*k);}
-  void main(){vec2 P=vec2(mix(uMin.x,uMax.x,vUv.x),mix(uMax.y,uMin.y,vUv.y));
-    float d=1e5;for(int i=0;i<${NSEG};i++){d=min(d,cap(P,uSeg[i].xy,uSeg[i].zw)-uR[i]);}
-    vec2 q=P/uS;float dn=d/uS;
-    float f1=fbm(vec2(q.x*3.2+uSeed,q.y*.9+uT*2.2));float f2=fbm(vec2(q.x*7.0-uSeed,q.y*1.8+uT*3.4));
-    float up=clamp((uC.y-P.y)/uS+.3,0.0,1.6);
-    float reach=(.06+.3*uI)*(f1*1.3+f2*.6)*(.35+up*.9);
-    float e=dn-reach;
-    float body=smoothstep(.06,-.05,e)*step(-.02,dn);
-    float edge=exp(-pow(abs(e/.05),2.0));
-    float inner=smoothstep(.0,-.25,e);
-    vec3 col=mix(uC1*.35,uC1,smoothstep(.35,.75,f2));
-    col=mix(col,vec3(.01,.01,.04),inner*.65);
-    col+=uC2*edge*(.6+.8*uI);
-    col+=uC2*pow(f2,3.0)*body*.6;
-    float handIn=smoothstep(.02,-.04,dn);
-    float fade=smoothstep(0.0,.12,vUv.x)*smoothstep(1.0,.88,vUv.x)*smoothstep(0.0,.12,vUv.y)*smoothstep(1.0,.88,vUv.y);
-    float a=clamp(body*(.5+.35*uI),0.0,1.0)*(1.0-handIn*.8)*fade;
-    vec3 glow=uC2*exp(-max(dn,0.0)*3.5)*.12*uI;
-    vec3 o=(col*a+glow*(1.0-a))*fade;
-    o=clamp(o,0.0,1.0);
-    gl_FragColor=vec4(o,a);}`}));
-  m.renderOrder=1.5;scene.add(m);auraPool[k]=m;}return auraPool[k];}
-const AURA_COL={idle:[[.18,.12,.5],[.45,.5,1.0]],0:[[.05,.32,.62],[.55,.92,1.0]],1:[[.5,.05,.25],[1.0,.5,.72]],2:[[.32,.08,.6],[.85,.6,1.0]]};
-
-const ORB_FS=`${NOISE}
-uniform float uT,uSeed,uType,uPow,uCh,uFade,uGhost;varying vec2 vUv;
-float f4(vec2 p){float v=0.0,a=0.5;for(int i=0;i<4;i++){v+=a*vn(p);p=p*2.03+vec2(1.7,9.2);a*=0.5;}return v;}
-float warp(vec2 p){vec2 q=vec2(f4(p),f4(p+vec2(5.2,1.3)));return f4(p+2.2*q);}
-float bolt(vec2 p,float a0,float span,float rad,float amp,float seed){float r=length(p),a=atan(p.y,p.x);
-  float da=mod(a-a0+3.1416,6.2832)-3.1416;if(da<0.0||da>span)return 1e3;
-  float j=(fbm(vec2(da*5.0,seed))-0.5)*amp;float sn=sin(da/span*3.1416);return abs(r-(rad+j*sn))/max(sn,0.04);}
-void main(){vec2 p=(vUv-0.5)*6.0;float r=length(p);
-  vec3 lite,dark,hi,rimc,glo;float spin;
-  if(uType<0.5){lite=vec3(.55,.92,.95);dark=vec3(.16,.52,.66);hi=vec3(.85,1.,1.);rimc=vec3(.4,.9,1.);glo=vec3(.25,.7,1.);spin=.25;}
-  else if(uType<1.5){lite=vec3(1.,.5,.66);dark=vec3(.7,.1,.3);hi=vec3(1.,.85,.9);rimc=vec3(1.,.35,.6);glo=vec3(1.,.2,.5);spin=-.4;}
-  else{lite=vec3(.72,.42,1.);dark=vec3(.3,.08,.55);hi=vec3(.95,.8,1.);rimc=vec3(.75,.4,1.);glo=vec3(.7,.3,1.);spin=.6;}
-  float ins=smoothstep(1.0,0.97,r);vec3 col=vec3(0.0);
-  if(r<1.0){float z=sqrt(max(0.0,1.0-r*r));
-    float ra=uT*spin*.9+(1.0-r)*(1.0-r)*1.3*sign(spin);vec2 s=mat2(cos(ra),-sin(ra),sin(ra),cos(ra))*p;
-    vec2 sp=vec2(s.x/(z+.25)*.8+uT*spin*1.5+uSeed,s.y*1.1);
-    float b=warp(vec2(sp.x*1.3,sp.y*5.0)+vec2(uT*.35,uT*.12));float b2=fbm(vec2(sp.x*3.0,sp.y*14.0)+b*2.0+vec2(0.0,uT*.4));
-    col=mix(dark,lite,smoothstep(.3,.75,b));col=mix(col,hi,smoothstep(.62,.85,b2)*.7);
-    if(uType>1.5){vec2 q1=vec2(f4(s*1.6+vec2(uT*.5,-uT*.2)),f4(s*1.6+vec2(-uT*.3,uT*.4)+4.0));float ch=f4(s*vec2(1.5,4.0)+q1*2.2);
-      col=mix(col,col*vec3(.55,.45,.8),smoothstep(.45,.75,ch)*.6);col+=vec3(.35,.5,1.)*smoothstep(.6,.8,q1.x)*.18+vec3(1.,.35,.6)*smoothstep(.6,.8,q1.y)*.18;}
-    else if(uType>0.5){col+=vec3(1.,.6,.75)*pow(fbm(vec2(s.x*2.0+uT*1.5,s.y*40.0)),3.0)*.7;}
-    col*=(.55+.45*z)*(1.0+.07*sin(uT*5.0+uSeed));col+=rimc*pow(1.0-z,2.5)*(1.6+.4*sin(uT*3.3));
-    col+=hi*pow(max(0.0,dot(normalize(vec3(s,z)),normalize(vec3(-.4,.5,.8)))),18.0)*.4;
-    col=1.0-exp(-col*1.15);}
-  float d=max(r-1.0,0.0);
-  vec3 g=(glo*exp(-d*4.2)*.55+mix(glo,vec3(1.0),.6)*exp(-d*18.0)*.5)*(1.0-ins);
-  if(uType>1.5){vec2 pr=p*.27;float Rr=.27;float tq=floor(uT*12.0);
-    for(int i=0;i<5;i++){float fi=float(i);float a0=h1(vec2(fi,1.0)+uSeed)*6.2832+uT*(.3+h1(vec2(fi,4.0)));float sp2=.5+h1(vec2(fi,2.0))*1.2;
-      float dd=bolt(pr,a0,sp2,Rr*1.05+h1(vec2(fi,3.0))*.04,.09,fi*7.0+tq);
-      float fl=.45+.55*fbm(vec2(length(pr)*30.0+fi,uT*3.0));
-      g+=(vec3(.95,.82,1.)*exp(-pow(abs(dd/.0055),2.0))*.9+vec3(.72,.38,1.)*exp(-dd*38.0)*.55)*fl*(1.0-ins);}
-    for(int i=0;i<5;i++){float fi=float(i);float ang=h1(vec2(fi,9.0)+uSeed)*6.2832+uT*.2;vec2 dir=vec2(cos(ang),sin(ang)),nn=vec2(-dir.y,dir.x);
-      float x=dot(pr,dir)-Rr;float y=dot(pr,nn)+(fbm(vec2(x*9.0,fi*3.0+tq))-.5)*.36*x+(vn(vec2(x*60.0,fi+tq))-.5)*.012;
-      float L=.08+.1*h1(vec2(fi,8.0));float on=step(0.0,x)*smoothstep(L,L*.3,x);
-      g+=(vec3(.95,.82,1.)*exp(-pow(abs(y/.005),2.0))*.8+vec3(.72,.38,1.)*exp(-abs(y)*45.0)*.45)*on;}}
-  g=1.0-exp(-g);
-  vec3 o=(col*ins+g*(1.0+uCh))*uPow;
-  if(uGhost>0.5){gl_FragColor=vec4((glo*exp(-r*r*2.6)*.22+mix(glo,vec3(1.0),.5)*exp(-r*r*7.0)*.22)*uFade,0.0);}else gl_FragColor=vec4(o*uFade,ins*uFade);}`;
-
-
-// ---------- explosion: flash, turbulent fireball, shockwave, sparks, smoke, electric aftermath ----------
-const EXP_FS=`${NOISE}
-uniform float uP,uT,uSeed,uType;varying vec2 vUv;
-void pal(out vec3 hot,out vec3 mid,out vec3 dark){
-  if(uType<0.5){hot=vec3(.85,.97,1.);mid=vec3(.25,.7,1.);dark=vec3(.02,.1,.3);}
-  else if(uType<1.5){hot=vec3(1.,.9,.9);mid=vec3(1.,.28,.45);dark=vec3(.3,.02,.1);}
-  else{hot=vec3(.97,.9,1.);mid=vec3(.7,.35,1.);dark=vec3(.16,.03,.32);}}
-void main(){vec2 p=(vUv-0.5)*2.0;float r=length(p),a=atan(p.y,p.x),P=uP;
-  vec3 hot,mid,dark;pal(hot,mid,dark);
-  vec3 add=vec3(0.0),base=vec3(0.0);float alpha=0.0;
-  // flash core
-  add+=hot*exp(-P*12.0)*exp(-r*r*14.0)*3.0;
-  // fireball
-  float grow=1.0-pow(1.0-min(P*2.4,1.0),3.0);float R=max(.62*grow,.02);
-  float n1=fbm(p*2.6/(.35+R)+uSeed+vec2(0.0,-P*1.2));float n2=fbm(p*6.5-uSeed+vec2(P*1.7,P*.6));
-  float edge=r+(n1-.5)*R*.95;
-  float dens=smoothstep(R*1.02,R*.25,edge);
-  float erode=smoothstep(P*1.15-.12,P*1.15+.18,n2*.55+n1*.55+(1.0-r/R)*.35);
-  float fb=dens*mix(1.0,erode,smoothstep(.18,.6,P))*(1.0-smoothstep(.45,.95,P));
-  float heat=clamp((1.0-r/R)*1.3+(n1-.5)*.9-P*1.4,0.0,1.0);
-  vec3 fc=mix(dark,mid,smoothstep(0.0,.45,heat));fc=mix(fc,hot,smoothstep(.55,.92,heat));
-  add+=fc*fb*(1.5-P);alpha=max(alpha,fb*.8*(1.0-P*.5));
-  // smoke
-  float sR=.75*grow+P*.15;float sd=smoothstep(sR,sR*.3,r+(fbm(p*2.2+uSeed*1.3+vec2(0.0,-P*.8))-.5)*.4);
-  float smoke=sd*smoothstep(.15,.45,P)*(1.0-smoothstep(.55,1.0,P))*.6*smoothstep(.3,.7,n1);
-  base+=mix(dark,vec3(.06,.05,.08),.6)*smoke*.6;alpha=max(alpha,smoke);
-  // shockwave ring
-  float RR=.98*(1.0-pow(1.0-min(P*1.5,1.0),2.5));float rw=.018+.05*P;
-  float ring=exp(-pow(abs((r-RR)/rw),2.0))*(1.0-smoothstep(.25,.7,P))*(.5+.7*fbm(vec2(a*5.0,P*3.0)+uSeed));
-  add+=mix(mid,hot,.55)*ring*1.8;
-  add+=mid*exp(-pow(abs((r-RR*.82)/(rw*3.0)),2.0))*(1.0-smoothstep(.2,.6,P))*.35;
-  // sparks
-  float N=80.0;float id=floor((a/6.2832+.5)*N);float rn=h1(vec2(id,uSeed));
-  float rn2=h1(vec2(id,uSeed+3.0));float sr=(.2+rn2*1.0)*(1.0-pow(1.0-min(P*(1.2+rn*1.2),1.0),2.0));float ang=(id+.5)/N*6.2832-3.1416;
-  float da=abs(mod(a-ang+3.1416,6.2832)-3.1416)*r;
-  float streak=step(.72,rn)*exp(-da*da*20000.0)*smoothstep(sr-.05-.12*rn2,sr,r)*smoothstep(sr+.008,sr-.004,r)*(1.0-smoothstep(.3,.7,P));
-  add+=hot*streak*2.2;
-  // electric aftermath
-  float el=smoothstep(.18,.32,P)*(1.0-smoothstep(.78,1.0,P));
-  if(el>0.0){float tq=floor(uT*14.0);
-    for(int i=0;i<7;i++){float fi=float(i);float th=h1(vec2(fi,uSeed+tq))*6.2832;vec2 dir=vec2(cos(th),sin(th)),nn=vec2(-dir.y,dir.x);
-      float L=.3+.45*h1(vec2(fi+3.0,uSeed+tq));float x=dot(p,dir);
-      float y=dot(p,nn)+(fbm(vec2(x*7.0,fi*4.0+tq))-.5)*.22*x+(vn(vec2(x*40.0,fi+tq))-.5)*.02;
-      float on=smoothstep(.04,.1,x)*smoothstep(L,L*.6,x);float d=abs(y);
-      add+=(hot*exp(-pow(abs(d/.0045),2.0))*1.3+mid*exp(-d*55.0)*.6)*on*el*(.6+.4*h1(vec2(fi,tq+9.0)));}}
-  // lingering glow
-  add+=mid*exp(-r*r*5.0)*.4*smoothstep(.25,.45,P)*(1.0-P);
-  vec3 o=base+1.0-exp(-add*1.1);
-  gl_FragColor=vec4(o,clamp(alpha,0.0,1.0));}`;
-const expPool=[];
-function expMesh(i){if(!expPool[i]){const m=new THREE.Mesh(quad,new THREE.ShaderMaterial({transparent:true,depthTest:false,depthWrite:false,
-  blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,blendSrcAlpha:THREE.OneFactor,blendDstAlpha:THREE.OneMinusSrcAlphaFactor,
-  uniforms:{uP:{value:0},uT:{value:0},uSeed:{value:0},uType:{value:0}},vertexShader:VS,fragmentShader:EXP_FS}));m.renderOrder=3;scene.add(m);expPool[i]=m;}return expPool[i];}
-const orbPool=[];
-function orbMesh(i){if(!orbPool[i]){const m=new THREE.Mesh(quad,new THREE.ShaderMaterial({transparent:true,depthTest:false,depthWrite:false,
-  blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,blendSrcAlpha:THREE.OneFactor,blendDstAlpha:THREE.OneMinusSrcAlphaFactor,
-  uniforms:{uT:{value:0},uSeed:{value:0},uType:{value:0},uPow:{value:1},uCh:{value:0},uFade:{value:1},uGhost:{value:0}},vertexShader:VS,fragmentShader:ORB_FS}));
-  m.renderOrder=2;scene.add(m);orbPool[i]=m;}return orbPool[i];}
-
-
-
-let W=0,H=0,MIN=1;
-function resize(){
-  W=innerWidth;H=innerHeight;MIN=Math.min(W,H);
-  const dpr=Math.min(window.devicePixelRatio||1,MOBILE?1.5:2);
-  renderer.setPixelRatio(dpr);renderer.setSize(W,H,false);
-  cam.left=0;cam.right=W;cam.top=0;cam.bottom=-H;cam.updateProjectionMatrix();
-  fxc.width=W;fxc.height=H;updateMap();
-}
-addEventListener('resize',resize);
-
-/* ================= camera mapping ================= */
-let vm={ox:0,oy:0,dw:1,dh:1};
-function updateMap(){const vw=video.videoWidth||1280,vh=video.videoHeight||720,s=(FILL?Math.max:Math.min)(W/vw,H/vh);vm={dw:vw*s,dh:vh*s,ox:(W-vw*s)/2,oy:(H-vh*s)/2};}
-const toScreen=l=>({x:vm.ox+(1-l.x)*vm.dw,y:vm.oy+l.y*vm.dh});
-resize();
-
-/* ================= impact fx state ================= */
-const waves=[];
-let shake=0,flashV=0,invV=0,caV=0,showBones=false;
-const tint=[1,1,1];
-const wave=()=>{};
-function flash(v,c){flashV=Math.max(flashV,v);if(c)tint.splice(0,3,...c);}
-
-/* ================= hands ================= */
-const hands={};
-function getHand(k){return hands[k]||(hands[k]={key:k,ac1:[0,0,0],ac2:[0,0,0],inPair:false,label:null,charge:0,auraI:0,raw:null,vel:null,pts:null,c:{x:0,y:0},rc:{x:0,y:0},vx:0,vy:0,spd:0,seen:0,scale:1,
-  gest:'none',pend:'',pendN:0,gT:0,gap:1,armed:0,cool:0,orb:null,fistT:0,up:[0,0,0,0],lastTwin:0,sealT:0,mode:''});}
-const TIPS=[8,12,16,20],PIPS=[6,10,14,18];
-function analyse(p,s){
-  const w=p[0],ex=(t,j)=>dist(p[t],w)>dist(p[j],w)*1.1;
-  const up=TIPS.map((t,i)=>ex(t,PIPS[i])?1:0),n=up[0]+up[1]+up[2]+up[3];
-  const gap=dist(p[4],p[8])/s,thumbOut=dist(p[4],p[5])/s>.6;
-  let g;
-  if(up[0]&&up[1]&&!up[2]&&!up[3])g=dist(p[8],p[12])/s<.34?'twin':'two';
-  else if(gap<.28&&dist(p[8],w)/s>.95)g='pinch';
-  else if(n===4)g='open';
-  else if(n===0)g='fist';
-  else if(thumbOut&&up[0]&&n===1)g='spread';
-  else g='finger';
-  return{g,up,gap};
-}
-let loaded=false;
-function onResults(res){
-  loaded=true;const now=performance.now();updateMap();
-  const used=new Set();
-  (res.multiHandLandmarks||[]).forEach((lm,idx)=>{const lab=res.multiHandedness?.[idx]?.label;
-    const raw=lm.map(toScreen),c={x:(raw[0].x+raw[9].x)/2,y:(raw[0].y+raw[9].y)/2};
-    let best=null,bd=Infinity;
-    for(const k in hands){const h=hands[k];if(used.has(k)||now-h.seen>500||!h.raw)continue;const d=dist(h.rc,c);if(d<bd){bd=d;best=k;}}
-    if(!best||bd>MIN*.45)best=['A','B','C','D'].find(k=>!used.has(k)&&(!hands[k]||now-hands[k].seen>500))||'D';
-    used.add(best);const h=getHand(best),fresh=now-h.seen<300&&h.raw,dt=Math.max(.008,(now-h.seen)/1000);
-    if(fresh){h.vel=raw.map((q,i)=>({x:lerp(h.vel[i].x,(q.x-h.raw[i].x)/dt,.6),y:lerp(h.vel[i].y,(q.y-h.raw[i].y)/dt,.6)}));
-      h.vx=lerp(h.vx,(c.x-h.rc.x)/dt,.6);h.vy=lerp(h.vy,(c.y-h.rc.y)/dt,.6);}
-    else{h.vel=raw.map(()=>({x:0,y:0}));h.vx=h.vy=0;h.pts=null;}
-    h.raw=raw;h.rc=c;h.seen=now;(h.hist||(h.hist=[])).push({t:now,x:c.x,y:c.y});while(h.hist.length&&now-h.hist[0].t>400)h.hist.shift();h.spd=Math.hypot(h.vx,h.vy)/MIN;
-    h.scale=Math.max(1,dist(raw[0],raw[9]),dist(raw[5],raw[17])*1.35);
-    const A=analyse(raw,h.scale);h.gap=A.gap;h.up=A.up;if(lab)h.label=lab;
-    // a gesture must show up twice in a row before it counts (phone tracking flickers)
-    if(A.g===h.pend)h.pendN++;else{h.pend=A.g;h.pendN=1;}
-    if(h.pendN>=2&&A.g!==h.gest){h.gest=A.g;h.gT=now;}
-    if(h.gest==='twin')h.lastTwin=now;
-  });
-}
-// draw-time landmarks: light smoothing when still, none when moving, plus prediction between tracker updates
-function track(h,now,dt){
-  const age=Math.min((now-h.seen)/1000,.08);
-  if(!h.pts)h.pts=h.raw.map(q=>({x:q.x,y:q.y}));
-  const k=h.spd>.6?1:1-Math.exp(-dt*35);
-  for(let i=0;i<21;i++){h.pts[i].x=lerp(h.pts[i].x,h.raw[i].x+h.vel[i].x*age,k);h.pts[i].y=lerp(h.pts[i].y,h.raw[i].y+h.vel[i].y*age,k);}
-  h.c={x:(h.pts[0].x+h.pts[9].x)/2,y:(h.pts[0].y+h.pts[9].y)/2};
-}
-const alive=(h,now,ms=350)=>h&&h.raw&&now-h.seen<ms;
-const live=now=>Object.values(hands).filter(h=>alive(h,now)&&h.pts);
-const pinchMid=h=>({x:(h.pts[4].x+h.pts[8].x)/2,y:(h.pts[4].y+h.pts[8].y)/2});
-const sideType=x=>x<W/2?BLUE:RED;
-const COLS={[BLUE]:[.35,.8,1],[RED]:[1,.35,.55],[PURPLE]:[.75,.45,1]};
-const norm=(x,y)=>{const l=Math.hypot(x,y)||1;return[x/l,y/l];};
-
-// where a held sphere should sit for the hand's current pose
-function anchor(h,o){const p=h.pts,g=h.gest;
-  if(g==='spread'){const m=pinchMid(h);return{x:m.x,y:m.y,mode:'pinch'};}
-  if(g==='twin'){const tx=(p[8].x+p[12].x)/2,ty=(p[8].y+p[12].y)/2,[dx,dy]=norm(tx-p[5].x,ty-p[5].y);return{x:tx+dx*o.r*1.05,y:ty+dy*o.r*1.05,mode:'twin',dx,dy};}
-  if(g==='finger'||g==='two'){const ax=norm(p[9].x-p[0].x,p[9].y-p[0].y);let bi=-1,bv=-1e9;
-    h.up.forEach((u,i)=>{if(!u)return;const v=(p[TIPS[i]].x-p[0].x)*ax[0]+(p[TIPS[i]].y-p[0].y)*ax[1];if(v>bv){bv=v;bi=i;}});
-    if(bi>=0){const T=p[TIPS[bi]],P=p[PIPS[bi]],[dx,dy]=norm(T.x-P.x,T.y-P.y);return{x:T.x+dx*o.r*1.08,y:T.y+dy*o.r*1.08,mode:'finger'};}}
-  return null;}
-
-/* ================= actions ================= */
-const free=[],shots=[],booms=[],dying=[];
-function kill(o){dying.push({x:o.x,y:o.y,r:o.r,type:o.type,seed:o.seed,t:0,dur:.25});wave(o.x,o.y,o.r*3,.6,.35);}
-let lockUntil=0;
-function fire(h,o){
-  let dx=0,dy=0;
-  if(h&&h.hist&&h.hist.length>1){const now=performance.now(),old=h.hist.find(q=>now-q.t<=260)||h.hist[0],cur=h.hist[h.hist.length-1];dx=cur.x-old.x;dy=cur.y-old.y;}
-  if(Math.hypot(dx,dy)<MIN*.07&&h&&h.pts){dx=h.pts[9].x-h.pts[0].x;dy=h.pts[9].y-h.pts[0].y;}
-  const[nx,ny]=norm(dx,dy),big=o.type===PURPLE,sp=MIN*(big?1.9:1.6);
-  // travel until ~80% of the way to the screen edge so the blast stays on screen
-  const tx=nx>0?(W-o.x)/nx:nx<0?-o.x/nx:1e9,ty=ny>0?(H-o.y)/ny:ny<0?-o.y/ny:1e9;
-  const tmax=clamp(Math.min(tx,ty)*.62/sp,.3,1.0);
-  shots.push({x:o.x,y:o.y,vx:nx*sp,vy:ny*sp,r0:o.r,r:o.r,type:o.type,seed:o.seed,t:0,dur:tmax,big,trail:[],tt:0});
-  flash(.06,COLS[o.type]);shake=Math.max(shake,big?8:4);lockUntil=performance.now()+(big?1800:700);}
-function bigShot(o,dx,dy){const[nx,ny]=norm(dx,dy),sp=MIN*2.6;shots.push({x:o.x,y:o.y,vx:nx*sp,vy:ny*sp,r:o.r,type:PURPLE,seed:o.seed,t:0,big:true});
-  wave(o.x,o.y,o.r*4,1,.4);caV=Math.max(caV,.8);shake=Math.max(shake,10);}
-function toss(h,o){const sp=Math.max(Math.hypot(h.vx,h.vy)*1.15,MIN*1.2),[nx,ny]=norm(h.vx,h.vy);
-  free.push({x:o.x,y:o.y,vx:nx*sp,vy:ny*sp,r:o.r,type:o.type,seed:o.seed,t:0,from:h.key});wave(o.x,o.y,o.r*3,.5,.35);}
-function explode(s){const big=s.big,m=big?0:MIN*.3,x=clamp(s.x,Math.min(m,W/2),Math.max(W-m,W/2)),y=clamp(s.y,Math.min(m,H/2),Math.max(H-m,H/2));
-  booms.push({x,y,R:big?Math.hypot(W,H)*.62:MIN*.85,t:0,dur:big?2.8:2.0,type:s.type,seed:Math.random()*50});
-  flash(big?.95:.6,COLS[s.type]);if(big)setTimeout(()=>{invV=1;},90);
-  shake=Math.max(shake,big?40:20);}
-function fuseFx(x,y){flash(.35,COLS[PURPLE]);shake=Math.max(shake,10);caV=Math.max(caV,.8);wave(x,y,MIN*.6,1,.6);}
-let pair=null; // purple held between two pinching hands, before one hand takes it
-function endPair(){for(const k of[pair.a,pair.b])if(hands[k]){hands[k].inPair=false;}pair=null;}
-
-/* ================= update ================= */
-function update(dt,now){
-  for(const k in hands){const h=hands[k];if(alive(h,now))track(h,now,dt);}
-  const hs=live(now);
-  for(const k in hands){const h=hands[k];
-    if(!h.pts)continue;
-    if(!alive(h,now)){if(h.orb){kill(h.orb);h.orb=null;}h.armed=0;h.charge=0;continue;}
-    const g=h.gest;
-    // spawn: pinch, then open thumb + index
-    if(g==='pinch'&&now>h.cool&&!h.orb)h.armed=now;
-    const purpleOn=pair||shots.some(q=>q.type===PURPLE)||Object.values(hands).some(o=>o.orb&&o.orb.type===PURPLE);if(purpleOn)h.armed=0;
-    if(!h.orb&&!h.inPair&&!purpleOn&&now>lockUntil&&h.armed&&now-h.armed<1500&&g==='spread'){
-      const m=pinchMid(h);
-      // the camera image isn't mirrored, so MediaPipe's 'Right' is the user's LEFT hand -> blue
-      let type=h.label?(h.label==='Right'?BLUE:RED):sideType(m.x);
-      if(hs.some(o=>o!==h&&o.orb&&o.orb.type===type))type=1-type;
-      h.orb={x:m.x,y:m.y,r:0,type,born:now,seed:Math.random()*40,mode:'pinch',ox:0,oy:0};h.armed=0;h.charge=0;wave(m.x,m.y,MIN*.15,.5,.45);}
-    const o=h.orb;if(!o){h.charge=Math.max(0,h.charge-dt*.8);continue;}
-    h.charge=Math.min(1,h.charge+dt/3);
-    // crush: pinch closes on a sphere held between thumb and index, or a fist held briefly
-    if(g==='pinch'&&o.mode==='pinch'){kill(o);h.orb=null;h.cool=now+400;continue;}
-    if(g==='fist'){if(!h.fistT)h.fistT=now;if(now-h.fistT>350){kill(o);h.orb=null;h.fistT=0;h.cool=now+400;continue;}}else h.fistT=0;
-    const A=anchor(h,o);
-    let tr=o.r;
-    if(A){o.mode=A.mode;o.ox=A.x-h.c.x;o.oy=A.y-h.c.y;
-      if(A.mode==='pinch')tr=clamp(h.scale*clamp(.32+(h.gap-.5)*.5,.3,.85),12,MIN*.3);
-      else tr=Math.max(o.r,h.scale*.3);}
-    const tx=h.c.x+o.ox,ty=h.c.y+o.oy,kk=1-Math.exp(-dt*16);
-    o.x=lerp(o.x,tx,kk);o.y=lerp(o.y,ty,kk);o.r=lerp(o.r,o.type===PURPLE?Math.max(tr,h.scale*.6):tr,1-Math.exp(-dt*9));
-    // signature: open the palm fully while holding a sphere -> it leaves the palm toward the camera and explodes
-    if(g==='open'){if(!h.openT)h.openT=now;if(now-h.openT>200){fire(h,o);h.orb=null;h.openT=0;h.cool=now+700;continue;}}else h.openT=0;
-  }
-  // two held spheres of different colours touching -> purple held between both hands
-  if(!pair){const wo=hs.filter(h=>h.orb&&h.orb.type!==PURPLE);
-    for(let i=0;i<wo.length&&!pair;i++)for(let j=i+1;j<wo.length&&!pair;j++){const a=wo[i],b=wo[j];
-      if(a.orb.type!==b.orb.type&&dist(a.orb,b.orb)<(a.orb.r+b.orb.r)*1.05){
-        pair={a:a.key,b:b.key,x:(a.orb.x+b.orb.x)/2,y:(a.orb.y+b.orb.y)/2,r:a.orb.r+b.orb.r,seed:7,born:now};
-        a.orb=b.orb=null;a.inPair=b.inPair=true;fuseFx(pair.x,pair.y);}}}
-  else{const A=hands[pair.a],B=hands[pair.b],la=alive(A,now,400),lb=alive(B,now,400);
-    let owner=null;if(la&&!lb)owner=A;else if(lb&&!la)owner=B;
-    const opener=[A,B].find(h=>alive(h,now,400)&&h.gest==='open'&&now-h.gT>200);
-    if(!la&&!lb){kill({...pair,type:PURPLE});endPair();}
-    else if(opener){fire(opener,{...pair,type:PURPLE});endPair();}
-    else if(owner&&now-pair.born>250){owner.orb={x:pair.x,y:pair.y,r:pair.r,type:PURPLE,born:now,seed:pair.seed,mode:'',ox:pair.x-owner.c.x,oy:pair.y-owner.c.y};owner.charge=.4;endPair();}
-    else if(la&&lb){if(A.gest==='pinch'&&B.gest==='pinch'&&now-pair.born>400){kill({...pair,type:PURPLE});endPair();}
-      else{const ma=pinchMid(A),mb=pinchMid(B),k=1-Math.exp(-dt*14);pair.x=lerp(pair.x,(ma.x+mb.x)/2,k);pair.y=lerp(pair.y,(ma.y+mb.y)/2,k);
-        pair.r=lerp(pair.r,clamp(dist(ma,mb)*.42+MIN*.05,MIN*.07,MIN*.34),1-Math.exp(-dt*8));}}}
-  for(let i=shots.length-1;i>=0;i--){const q=shots[i];q.t+=dt;const e=Math.min(1,q.t/q.dur);
-    q.x+=q.vx*dt;q.y+=q.vy*dt;q.r=q.r0*(1+e*(q.big?.5:.25));
-    q.tt+=dt;if(q.tt>.025){q.tt=0;q.trail.push({x:q.x,y:q.y,r:q.r});if(q.trail.length>9)q.trail.shift();}
-    if(e>=1){explode(q);shots.splice(i,1);}}
-}
-
-/* ================= draw ================= */
-function drawAura(h,t,dt){const m=auraMesh(h.key),u=m.material.uniforms,p=h.pts,s=h.scale;
-  const tgtI=h.inPair?.75:h.orb?(h.orb.type===PURPLE?.6+.5*(h.sealT?1:h.charge):.4+.5*h.charge):(h.gest==='open'?.32:.2),k=1-Math.exp(-dt*5);
-  h.auraI=lerp(h.auraI,clamp(tgtI,0,1.2),k);
-  const[c1,c2]=AURA_COL.idle;for(let i=0;i<3;i++){h.ac1[i]=c1[i];h.ac2[i]=c2[i];}
-  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const q of p){x0=Math.min(x0,q.x);y0=Math.min(y0,q.y);x1=Math.max(x1,q.x);y1=Math.max(y1,q.y);}
-  const pad=s*(.5+.6*h.auraI);x0-=pad;x1+=pad;y1+=pad*.7;y0-=pad*1.6;
-  AURA_SEGS.forEach(([a,b],i)=>u.uSeg.value[i].set(p[a].x,p[a].y,p[b].x,p[b].y));AURA_R.forEach((r,i)=>u.uR.value[i]=r*s);
-  u.uC.value.set(h.c.x,h.c.y);u.uMin.value.set(x0,y0);u.uMax.value.set(x1,y1);u.uT.value=t;u.uI.value=h.auraI;u.uS.value=s;u.uC1.value.set(...h.ac1);u.uC2.value.set(...h.ac2);
-  m.visible=true;m.position.set((x0+x1)/2,-(y0+y1)/2,0);m.scale.set(x1-x0,y1-y0,1);}
-const BONES=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
-
-let last=performance.now(),busy=false,camReady=false,hudT=0;
-function frame(now){
-  const dt=Math.min(.05,(now-last)/1000);last=now;const t=now/1000;
-  if(camReady&&handsModel&&!busy&&video.readyState>=2){busy=true;handsModel.send({image:video}).then(()=>busy=false,()=>busy=false);}
-  if(TEST&&window.__feed)window.__feed(now);
-  update(dt,now);
-  const hs=live(now);let oi=0;
-  for(const k in auraPool)auraPool[k].visible=false;
-  const put=(x,y,r,type,seed,ch,fade,ghost)=>{if(r<1)return;const m=orbMesh(oi++),u=m.material.uniforms;m.visible=true;m.position.set(x,-y,0);m.scale.set(r*6,r*6,1);
-    u.uType.value=type;u.uT.value=t;u.uSeed.value=seed;u.uPow.value=1;u.uCh.value=ch||0;u.uFade.value=fade??1;u.uGhost.value=ghost?1:0;};
-  ctx.clearRect(0,0,W,H);
-  for(const h of hs){drawAura(h,t,dt);if(h.orb)put(h.orb.x,h.orb.y,h.orb.r*(h.sealT?1+.05*Math.sin(t*22):1),h.orb.type,h.orb.seed,h.sealT?1:h.charge);
-    if(showBones){ctx.globalAlpha=.6;ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();for(const[a,b]of BONES){ctx.moveTo(h.pts[a].x,h.pts[a].y);ctx.lineTo(h.pts[b].x,h.pts[b].y);}ctx.stroke();ctx.globalAlpha=1;}}
-  if(pair)put(pair.x,pair.y,pair.r,PURPLE,pair.seed,.6);
-  for(const f of free)put(f.x,f.y,f.r,f.type,f.seed,.5);
-  for(const s of shots){s.trail.forEach((g,j)=>{const f=(j+1)/(s.trail.length+1);put(g.x,g.y,g.r*(.35+.6*f),s.type,s.seed,1,f*.8,true);});put(s.x,s.y,s.r,s.type,s.seed,1);}
-  for(let i=dying.length-1;i>=0;i--){const d=dying[i];d.t+=dt;const e=d.t/d.dur;if(e>=1){dying.splice(i,1);continue;}put(d.x,d.y,d.r*(1-easeOut(e)),d.type,d.seed,1,1-e*.5);}
-  let ei=0;for(let i=booms.length-1;i>=0;i--){const b=booms[i];b.t+=dt;const e=b.t/b.dur;if(e>=1){booms.splice(i,1);continue;}
-    const m=expMesh(ei++),u=m.material.uniforms;m.visible=true;m.position.set(b.x,-b.y,0);m.scale.set(b.R*2,b.R*2,1);u.uP.value=e;u.uT.value=t;u.uSeed.value=b.seed;u.uType.value=b.type;}
-  for(let i=ei;i<expPool.length;i++)expPool[i].visible=false;
-  for(let i=oi;i<orbPool.length;i++)orbPool[i].visible=false;
-
-  const fl=$('flash');fl.style.opacity=flashV.toFixed(3);fl.style.background=`rgb(${tint.map(v=>Math.round(v*255)).join(',')})`;
-  $('stage').classList.toggle('inv',invV>.5);
-  flashV*=Math.pow(.0005,dt);invV-=dt*7;
-  const sx=shake>.4?rnd(-shake,shake):0,sy=shake>.4?rnd(-shake,shake):0;shake*=Math.pow(.02,dt);
-  $('stage').style.transform=shake>.4?`translate(${sx}px,${sy}px)`:'';
-  renderer.render(scene,cam);
-  if(now-hudT>250){hudT=now;$('hud').textContent=VERSION+(hs.length?'  ·  '+hs.map(h=>(h.label==='Right'?'L ':h.label==='Left'?'R ':'')+h.gest).join(' / '):'');}
-  requestAnimationFrame(frame);
-}
-
-/* ================= boot ================= */
-let handsModel=null;
-if(window.Hands){handsModel=new Hands({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${f}`});
-  handsModel.setOptions({maxNumHands:2,modelComplexity:MOBILE?0:1,minDetectionConfidence:.6,minTrackingConfidence:.5});
-  handsModel.onResults(onResults);}
-$('go').onclick=async()=>{
-  $('err').textContent='';
-  try{
-    if(!navigator.mediaDevices?.getUserMedia)throw new Error('no-api');
-    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:false});
-    video.srcObject=stream;await video.play();
-    // if the browser exposes a zoom control, make sure it sits at its widest (some phones open slightly zoomed in)
-    try{const tr=stream.getVideoTracks()[0],cap=tr.getCapabilities?.();if(cap&&cap.zoom)await tr.applyConstraints({advanced:[{zoom:cap.zoom.min}]});}catch(e){}
-    video.addEventListener('resize',updateMap);
-        updateMap();camReady=true;
-    $('start').classList.add('hide');$('bar').classList.remove('hide');$('help').classList.remove('hide');
-    setTimeout(()=>$('help').classList.add('hide'),9000);
-  }catch(e){
-    $('err').textContent=e.message==='no-api'?'Camera API unavailable. Open over https (GitHub Pages) in Chrome/Safari.':'Camera blocked or not found ('+e.name+'). Allow camera access and try again.';
-  }
-};
-$('bHelp').onclick=()=>$('help').classList.toggle('hide');
-$('bBone').onclick=()=>{showBones=!showBones;};
-$('bFit').onclick=()=>{FILL=!FILL;video.style.objectFit=FILL?'cover':'contain';updateMap();};
-if(TEST){$('start').classList.add('hide');window.__hs={onResults,hands,get pair(){return pair},shots,booms};}
-requestAnimationFrame(frame);
-</script>
+<div id="flip" hidden><i></i><strong>Turn your phone sideways</strong><p>If the screen doesn't follow, turn off rotation lock in Control Center.</p><button id="stay">Keep it upright</button></div>
+<script type="module" src="js/main.js"></script>
 </body>
 </html>

@@ -12,7 +12,7 @@ if(!hands)self.createImageBitmap=undefined;                    // makes the mode
 importScripts(BASE+(hands?'hands.js':'selfie_segmentation.js'));
 let model,most=1280,got=null;const pic=new OffscreenCanvas(4,4),g=pic.getContext('2d'),out=new OffscreenCanvas(4,4),o=out.getContext('2d'),tiny=new OffscreenCanvas(24,48).getContext('2d',{willReadFrequently:true});
 async function run(b){const k=Math.min(1,most/Math.max(b.width,b.height)),w=Math.round(b.width*k),h=Math.round(b.height*k);if(pic.width!==w||pic.height!==h){pic.width=w;pic.height=h}g.drawImage(b,0,0,w,h);got=null;await model.send({image:pic});return got}
-function result(r){if(hands){got=(r.multiHandLandmarks||[]).slice(0,2).map(h=>h.map(p=>({x:p.x,y:p.y})));return}
+function result(r){if(hands){got=(r.multiHandLandmarks||[]).slice(0,2).map((h,i)=>({label:r.multiHandedness?.[i]?.label,points:h.map(p=>({x:p.x,y:p.y}))}));return}
  const m=r.segmentationMask;if(out.width!==m.width||out.height!==m.height){out.width=m.width;out.height=m.height}o.globalCompositeOperation='copy';o.drawImage(m,0,0);
  // measure the outline here too, because reading a picture back makes whoever asks wait
  tiny.globalCompositeOperation='copy';tiny.drawImage(out,0,0,24,48);const d=tiny.getImageData(0,0,24,48).data;let all=0,top=-1,low=-1;
